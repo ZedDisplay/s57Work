@@ -193,8 +193,11 @@ jobs:
       # without asking for the file, the name is read from it, the file is
       # uploaded under that name, and the catalogue is written again with
       # --check-urls (the file there, and exactly the note's size). The
-      # catalogue is uploaded last. Any failure stops the step; the file
-      # and the catalogue published before are untouched, whatever failed.
+      # catalogue is uploaded last. Any failure stops the step. The
+      # published catalogue and the file it names always agree: a failure
+      # before the catalogue is uploaded leaves the pair published before
+      # this run exactly as it was; after it (only the summary is left)
+      # the new pair is published and the run is marked failed.
       - name: Publish (or stage) the outlines and the catalogue
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && (steps.mode.outputs.publish != 'true' || steps.compare.outputs.changed == 'true') }}
         env:

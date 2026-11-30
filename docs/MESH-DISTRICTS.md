@@ -205,11 +205,24 @@ Each run:
    at its public address and exactly the member's size), the catalogue
    last.
 
-**After a run that fails, at any step:** the file and the catalogue
-published before it are exactly as they were. A new file that was
-uploaded before the failure may be left on R2 under its own name;
-nothing names it, and the next run uploads the same bytes to the same
-name.
+**After a run that fails**, the published catalogue and the file it
+names always agree; which pair is published depends on where the run
+failed:
+
+- **before the catalogue is uploaded** (the download of the layer, the
+  checks, the listing, the upload of the file, the check of the
+  published file): the file and the catalogue published before the run
+  are exactly as they were. A new file that was uploaded before the
+  failure may be left on R2 under its own name; nothing names it, and
+  the next run uploads the same bytes to the same name;
+- **after the catalogue is uploaded** (the only step left is writing the
+  run's summary): the new catalogue and the new file are published, and
+  the run is marked failed although it published. The next run finds the
+  hashes equal and does nothing.
+
+The upload of the catalogue itself is one object written to R2; whether
+a failed upload can leave anything but the old or the new catalogue is
+not established here.
 
 **Two workflows, one catalogue** (owner, 2026-11-30): the mesh workflow
 changes only the list of meshes; the outlines workflow changes only the
