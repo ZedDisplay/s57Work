@@ -311,6 +311,13 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-latest
     if: ${{ !cancelled() && needs.build.result != 'skipped' && needs.prepare.outputs.publish == 'true' }}
+    # This job and build-districts.yml both read the published catalogue
+    # and write it back. One at a time, so neither writes over a catalogue
+    # it has not read; `queue: max` makes the other wait its turn (the
+    # default would cancel a job already waiting when another arrives).
+    concurrency:
+      group: mesh-catalogue
+      queue: max
     permissions:
       contents: write   # release assets
       actions: read     # gh run download of this run's artifacts
@@ -390,6 +397,14 @@ jobs:
       # builds one entry per sidecar in charts/, with the absolute archive_url,
       # checks every field the plugin requires and HEADs every archive; a
       # single bad entry fails this step and the old catalogue stays.
+      #
+      # The published catalogue also holds the note about the district
+      # outlines file, which the outlines workflow writes and this one does
+      # not (docs/MESH-DISTRICTS.md). The published catalogue is handed to
+      # mesh-catalog.py, which keeps that note exactly as published. A
+      # listing or a download that fails stops this step: a catalogue is
+      # never written without the note because the published one could not
+      # be read.
       - name: Write charts/mesh/index.json (every published mesh)
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' }}
         run: |
@@ -402,7 +417,23 @@ jobs:
           for key in $(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/" | awk '$4 ~ /_mesh\.json$/ {print $4}'); do
             bash ./r2-cp.sh "s3://$BUCKET/charts/$key" "sidecars/$key"
           done
-          python3 mesh-catalog.py --sidecars sidecars --public-url "$PUB/charts" -o index.json --check-urls
+          listing=$(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/mesh/") || {
+            echo "::error::could not list charts/mesh/ on R2; the catalogue is not rewritten"
+            exit 1
+          }
+          published=false
+          while read -r _ _ _ key; do
+            if [ "$key" = "index.json" ]; then published=true; fi
+          done <<< "$listing"
+          previous=()
+          if $published; then
+            bash ./r2-cp.sh "s3://$BUCKET/charts/mesh/index.json" published-index.json || {
+              echo "::error::could not read the published catalogue; it is not rewritten"
+              exit 1
+            }
+            previous=(--previous published-index.json)
+          fi
+          python3 mesh-catalog.py --sidecars sidecars --public-url "$PUB/charts" -o index.json --check-urls "${previous[@]}"
           bash ./r2-cp.sh index.json "s3://$BUCKET/charts/mesh/index.json"
 
       - name: Rewrite the release notes (charts and meshes)

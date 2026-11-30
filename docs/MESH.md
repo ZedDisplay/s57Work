@@ -302,7 +302,9 @@ mesh reaches as far as they do: District 5's and District 7's meshes both
 hold the whole Gulf of Mexico from `US1GLBCF`, and two districts' meshes
 overlap wherever both districts' charts cover the same water, one perhaps
 in more detail than the other. Which of two installed meshes a router
-uses for water both cover is the router's matter, not this build's.
+uses for water both cover is the router's matter, not this build's. For
+that the router is given the Coast Guard's district outlines, one file
+published beside the mesh catalogue: `docs/MESH-DISTRICTS.md`.
 
 ## Running locally
 
@@ -348,7 +350,11 @@ extracted layers and the cut of every tile, several GB for a district).
   to end; a district's charts in two files; charts that cannot be
   read; two runs in the same folders with the zip changed in between;
   the paths the build refuses. Needs GDAL, the mesh packages and CGAL.
-- `tests/test_mesh_catalog.py`: the catalogue writer.
+- `tests/test_mesh_catalog.py`: the catalogue writer, including the
+  `districts` member and each workflow leaving the other's part of the
+  catalogue as published.
+- `tests/test_mesh_districts.py`: the district outlines file
+  (`mesh-districts.py`, `docs/MESH-DISTRICTS.md`).
 
 ## CI: `.github/workflows/build-mesh.yml`
 
@@ -375,7 +381,12 @@ set; a test run always builds.
   `<D>_mesh.json` to the `latest` release and R2 `charts/`, the unpacked
   folder to `charts/mesh/<D>/`, `charts/mesh/index.json` by
   `mesh-catalog.py`, the notes by `release-notes.sh`; a test run stages
-  to `charts-test/<branch>/` and touches nothing published.
+  to `charts-test/<branch>/` and touches nothing published. Since
+  2026-11-30 the catalogue step hands the published catalogue to
+  `mesh-catalog.py` (`--previous`), which keeps its `districts` member
+  (written by the separate workflow `build-districts.yml`) exactly as
+  published, and the `release` job shares the concurrency group
+  `mesh-catalogue` with that workflow (`docs/MESH-DISTRICTS.md`).
 
 The charts are NOAA's zips at the time of the mesh run, so their cells
 can be newer than the cells the published chart tiles were built from;

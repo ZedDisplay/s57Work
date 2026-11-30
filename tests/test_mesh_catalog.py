@@ -1,6 +1,9 @@
 """The mesh catalogue (charts/mesh/index.json) writer and validator,
 mesh-catalog.py: the fields the plugin requires, the URL check, and the
 refusal to write a catalogue with a bad entry."""
+import copy
+import datetime as dt
+import hashlib
 import json
 import os
 import tempfile
@@ -124,6 +127,181 @@ class Catalog(unittest.TestCase):
             cat = json.load(open(out))
             self.assertEqual(cat["meshes"][0]["archive_url"], PUB + "/01CGD_mesh.tar.zst")
             self.assertEqual(cat["meshes"][0]["archive"], "01CGD_mesh.tar.zst")
+
+
+def outlines(*names):
+    """An outlines file as mesh-districts.py writes one, with one small district per name."""
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"DistrictId": i + 1, "name": n},
+         "geometry": {"type": "Polygon", "coordinates": [[[i, 0], [i + 1, 0], [i + 1, 1], [i, 0]]]}}
+        for i, n in enumerate(names)]}
+
+
+# A published catalogue as an outlines run finds it. Its one mesh entry is not one this writer would make
+# (no archive_url, a field of its own): an outlines run has to leave it exactly so.
+PUBLISHED = {"version": 1, "updated": "2026-11-19T02:57:00Z",
+             "meshes": [{"name": "01CGD", "archive": "01CGD_mesh.tar.zst", "build_date": "2026-11-19T02:11:00Z",
+                         "kept": ["as", "published"]}]}
+THEN = dt.datetime(2026, 12, 1, 2, 0, 0, tzinfo=dt.timezone.utc)
+LATER = dt.datetime(2027, 1, 1, 2, 0, 0, tzinfo=dt.timezone.utc)
+
+
+class Districts(unittest.TestCase):
+    """The catalogue's `districts` member, and each run leaving the other's part alone (docs/MESH-DISTRICTS.md)."""
+
+    def file(self, d, collection=None, text=None):
+        p = os.path.join(d, "made.geojson")
+        with open(p, "w") as fh:
+            fh.write(text if text is not None else json.dumps(collection if collection is not None
+                                                              else outlines("01CGD", "05CGD")))
+        return p
+
+    def sidecars(self, d, *sidecars_):
+        os.makedirs(os.path.join(d, "sidecars"))
+        paths = []
+        for s in sidecars_:
+            p = os.path.join(d, "sidecars", f"{s['name']}_mesh.json")
+            with open(p, "w") as fh:
+                json.dump(s, fh)
+            paths.append(p)
+        return paths
+
+    def test_the_note_carries_the_files_name_size_and_hash(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            with open(p, "rb") as fh:
+                raw = fh.read()
+            note, problems = mc.districts_note(p, now=THEN)
+        self.assertEqual(problems, [])
+        self.assertEqual(note, {"file": mc.DISTRICTS_FILE, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                                "build_date": mc.stamp(THEN)})
+        self.assertTrue(mc.ISO_RE.match(note["build_date"]))
+
+    def test_an_outlines_run_writes_the_note_and_leaves_the_meshes_exactly_as_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            note = mc.districts_note(p, now=THEN)[0]
+            cat, problems = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, now=THEN)
+        self.assertEqual(problems, [])
+        self.assertEqual(cat["districts"], note)
+        self.assertEqual(cat["meshes"], PUBLISHED["meshes"])
+        self.assertEqual(cat["version"], PUBLISHED["version"])
+        self.assertEqual(cat["updated"], mc.stamp(THEN))
+        self.assertEqual(sorted(cat), sorted([*PUBLISHED, "districts"]))
+
+    def test_the_same_file_keeps_the_published_date_and_a_changed_file_gets_a_new_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            first = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, now=THEN)[0]
+            again, problems = mc.catalog_with_districts(copy.deepcopy(first), p, PUB, now=LATER)
+            self.assertEqual(problems, [])
+            self.assertEqual(again["districts"], first["districts"])
+            self.assertEqual(again["updated"], mc.stamp(LATER))
+            p = self.file(d, outlines("01CGD", "05CGD", "07CGD"))
+            changed = mc.catalog_with_districts(copy.deepcopy(first), p, PUB, now=LATER)[0]
+        self.assertNotEqual(changed["districts"]["sha256"], first["districts"]["sha256"])
+        self.assertEqual(changed["districts"]["build_date"], mc.stamp(LATER))
+
+    def test_a_mesh_run_keeps_the_published_note_and_rebuilds_the_meshes(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            published = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, now=THEN)[0]
+            paths = self.sidecars(d, sidecar("05CGD"))
+            cat, problems = mc.build_catalog(paths, PUB, now=LATER, previous=copy.deepcopy(published))
+        self.assertEqual(problems, [])
+        self.assertEqual(cat["districts"], published["districts"])
+        self.assertEqual([m["name"] for m in cat["meshes"]], ["05CGD"])
+        self.assertEqual(cat["meshes"][0], mc.entry_from_sidecar(sidecar("05CGD"), PUB))
+
+    def test_a_mesh_run_with_no_published_note_writes_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = self.sidecars(d, sidecar("01CGD"))
+            for previous in (None, copy.deepcopy(PUBLISHED)):
+                cat, problems = mc.build_catalog(paths, PUB, previous=previous)
+                self.assertEqual(problems, [])
+                self.assertEqual(sorted(cat), ["meshes", "updated", "version"])
+
+    def test_an_outlines_file_that_is_not_one_is_refused(self):
+        cases = [
+            ({"text": "not json"}, "cannot be read as JSON"),
+            ({"collection": {"type": "Feature"}}, "not a GeoJSON FeatureCollection"),
+            ({"collection": outlines()}, "not a GeoJSON FeatureCollection"),
+            ({"collection": outlines("01CGD", "01CGD")}, "01CGD: named twice"),
+            ({"collection": outlines("01 CGD")}, "feature 1: name '01 CGD'"),
+        ]
+        no_shape = outlines("01CGD")
+        no_shape["features"][0]["geometry"] = {"type": "Point", "coordinates": [0, 0]}
+        cases.append(({"collection": no_shape}, "01CGD: its geometry is not a Polygon or MultiPolygon"))
+        for kw, text in cases:
+            with tempfile.TemporaryDirectory() as d:
+                cat, problems = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), self.file(d, **kw), PUB)
+            self.assertIsNone(cat, kw)
+            self.assertTrue(any(text in p for p in problems), (text, problems))
+
+    def test_an_outlines_run_needs_a_published_catalogue(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            for previous in (None, [], {"version": 1}):
+                cat, problems = mc.catalog_with_districts(previous, p, PUB)
+                self.assertIsNone(cat)
+                self.assertTrue(problems)
+
+    def test_the_published_file_must_be_there_and_be_the_notes_size(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            note = mc.districts_note(p)[0]
+            asked = []
+
+            def right(url):
+                asked.append(url)
+                return 200, str(note["bytes"])
+            cat, problems = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, check_urls=True, head_fn=right)
+            self.assertEqual(problems, [])
+            self.assertEqual(asked, [f"{PUB}/mesh/{mc.DISTRICTS_FILE}"])
+            for head in (lambda u: (200, str(note["bytes"] + 1)), lambda u: (200, str(note["bytes"] - 1)),
+                         lambda u: (404, str(note["bytes"])), lambda u: (200, None)):
+                self.assertTrue(mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, check_urls=True, head_fn=head)[1])
+
+            def boom(u):
+                raise OSError("no route")
+            self.assertTrue(mc.check_districts_url(note, PUB, boom))
+
+    def test_main_an_outlines_run_then_a_mesh_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            published, out1, out2 = (os.path.join(d, n) for n in ("published.json", "after-outlines.json", "after-meshes.json"))
+            with open(published, "w") as fh:
+                json.dump(PUBLISHED, fh)
+            mc.main(["--districts", p, "--previous", published, "--public-url", PUB, "-o", out1])
+            with open(out1) as fh:
+                cat1 = json.load(fh)
+            self.assertEqual(cat1["meshes"], PUBLISHED["meshes"])
+            self.assertEqual(cat1["districts"]["file"], mc.DISTRICTS_FILE)
+            self.sidecars(d, sidecar("05CGD"))
+            mc.main(["--sidecars", os.path.join(d, "sidecars"), "--previous", out1, "--public-url", PUB, "-o", out2])
+            with open(out2) as fh:
+                cat2 = json.load(fh)
+            self.assertEqual(cat2["districts"], cat1["districts"])
+            self.assertEqual([m["name"] for m in cat2["meshes"]], ["05CGD"])
+
+    def test_main_refuses_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            bad = os.path.join(d, "bad.geojson")
+            with open(bad, "w") as fh:
+                fh.write("not json")
+            published, out = os.path.join(d, "published.json"), os.path.join(d, "index.json")
+            with open(published, "w") as fh:
+                json.dump(PUBLISHED, fh)
+            for argv in (["--districts", bad, "--previous", published, "--public-url", PUB, "-o", out],      # a bad file
+                         ["--districts", p, "--public-url", PUB, "-o", out],                                # no --previous
+                         ["--districts", p, "--previous", bad, "--public-url", PUB, "-o", out],              # unreadable one
+                         ["--districts", p, "--sidecars", d, "--previous", published, "--public-url", PUB, "-o", out],
+                         ["--public-url", PUB, "-o", out]):                                                 # neither run
+                with self.assertRaises(SystemExit) as cm:
+                    mc.main(argv)
+                self.assertNotEqual(cm.exception.code, 0, argv)
+                self.assertFalse(os.path.exists(out), argv)
 
 
 if __name__ == "__main__":

@@ -74,6 +74,8 @@ Finished `.mbtiles` files are uploaded as GitHub Release assets. Builds run auto
 
 `build-mesh.py` builds a routing mesh of a district's charted water from NOAA's chart zips, which it reads itself (see [docs/MESH.md](docs/MESH.md)). A second workflow, "Build Navigation Meshes", publishes the meshes beside the charts as `<district>_mesh.tar.zst` and `<district>_mesh.json`, unpacked at `charts/mesh/<district>/` on R2; the `mesh:` section of `enc-sources.yaml` lists the districts. That workflow was rewritten for the build from source cells and has not yet been run (docs/MESH.md, CI).
 
+A third workflow, "Build District Outlines", publishes one file of the US Coast Guard district outlines beside the mesh catalogue (`charts/mesh/districts.geojson`), for a router to tell which district a spot lies in. It runs monthly and publishes only when the outlines changed (see [docs/MESH-DISTRICTS.md](docs/MESH-DISTRICTS.md)); it has not yet been run.
+
 ## Forking
 
 This repo is designed to be forked. Each fork maintains its own builds and releases independently.
@@ -118,6 +120,7 @@ In by-band mode each band also renders two zoom levels past its native ceiling (
 - [docs/USAGE.md](docs/USAGE.md) — Detailed usage guide with all CLI options
 - [docs/SOUNDG-FIX.md](docs/SOUNDG-FIX.md) — Depth sounding fix writeup
 - [docs/MESH.md](docs/MESH.md) — Navigation mesh build and workflow
+- [docs/MESH-DISTRICTS.md](docs/MESH-DISTRICTS.md) — Coast Guard district outlines published beside the mesh catalogue
 
 ## License
 
