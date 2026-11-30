@@ -7,16 +7,19 @@
 Tested here: the script and the catalogue writer
 (`tests/test_mesh_districts.py`, `tests/test_mesh_catalog.py`), and the
 script on the real layer. **NOT YET RUN: either workflow. Nothing is
-published.** The line numbers of other files quoted below are those of
-2026-11-30, before these changes.
+published.** Places in the plugin's code are given by function name with
+the line numbers of 2026-11-30.
 
 s57Work publishes one file of the US Coast Guard district outlines
 beside the catalogue of the `WRPMESH2` meshes
-(`charts/mesh-v2/mesh/index.json` on R2; `docs/MESH.md`, CI). The router
-plugin (signalk-weather-router-plus) fetches it with that catalogue and
-uses it to decide which installed district mesh speaks at a spot: the
-district the spot lies in. The `WRPMESH1` meshes' catalogue,
-`charts/mesh/index.json`, carries no outlines and is not touched.
+(`charts/mesh-v2/mesh/index.json` on R2; `docs/MESH.md`, CI). It is for
+the router plugin (signalk-weather-router-plus), which is to fetch it
+with that catalogue and use it to decide which installed district mesh
+speaks at a spot: the district the spot lies in. **The plugin does not
+do any of this yet**; everything this document says the plugin does with
+the file is the agreed design, not code that exists. The `WRPMESH1`
+meshes' catalogue, `charts/mesh/index.json`, carries no outlines and is
+not touched.
 
 Decided and not part of this design: the mesh files stay exactly as they
 are (nothing about bands, ranks or boxes goes into a mesh or its
@@ -30,8 +33,8 @@ catalogue is not the router's source for this.
   map service:
   `https://mapservices.pasda.psu.edu/server/rest/services/pasda/HIFLD_FEMA/MapServer/202`
   (query: `…/202/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=geojson`).
-  Nine polygons, one per district (`DistrictId` 1, 5, 7, 8, 9, 11, 13,
-  14, 17), WGS 84.
+  Nine features, one per district (`DistrictId` 1, 5, 7, 8, 9, 11, 13,
+  14, 17), each a polygon or several, WGS 84.
 - **Originator:** "United States Coast Guard Districts C5ISC
   Kearneysville" (the Coast Guard's GIS team). Publication date
   2006-05-09; metadata last updated 2020-10-16. Its stated purpose: one
@@ -49,7 +52,7 @@ catalogue is not the router's source for this.
   trademarks without permission; the U.S. government may assert
   copyright outside the United States. The record asks for no
   attribution text. The page does not use the words "public domain".
-- **Penn State's copy:** made 2025-09-17 (the layer's own metadata). It
+- **Penn State's copy:** its own metadata record is dated 2025-09-17. It
   carries no licence and no copyright text (`licenseInfo`,
   `accessInformation` and `copyrightText` are empty). The Data Rescue
   Project lists HIFLD's own copy as archived on 26 Aug 2025. The owner's
@@ -66,27 +69,33 @@ catalogue is not the router's source for this.
 ## 2. The published file
 
 - **Place:** `charts/mesh-v2/mesh/`, the folder of the `WRPMESH2`
-  meshes' catalogue.
+  meshes' catalogue. (A test run puts its copy under
+  `charts-test/<branch>/mesh-v2/mesh/` instead; section 5.)
 - **Name:** `districts-<sha256>.geojson`, the SHA-256 of the file's own
   bytes (`districts_file` in `mesh-catalog.py`). A changed file is a new
-  file; the one already published is never replaced in place. So the
-  file a catalogue names and the hash it gives for it cannot disagree,
-  whatever step of a run fails. (Until a review of 2026-11-30 the name
-  was fixed, `districts.geojson`, and a failed check after the upload
-  would have left the new file beside the old catalogue's hash.) The
-  file a changed one supersedes stays on R2; nothing deletes it.
+  file; the one already published is never replaced in place. So a
+  catalogue never names a file other than the one it gives the hash of,
+  whichever step of a run fails (section 5). (Until a review of
+  2026-11-30 the name was fixed, `districts.geojson`, and a failed check
+  after the upload would have left the new file beside the old
+  catalogue's hash.) The file a changed one supersedes stays on R2;
+  nothing deletes it.
 - **Format:** GeoJSON, one `FeatureCollection`, one feature per
   district, written in `DistrictId` order.
 - **Attributes:** `DistrictId` (the source's) and `name`, the mesh's
-  name: `DistrictId` as two digits plus `CGD` (1 → `01CGD`). Mesh names
-  are formed that way already: the district's zip stem without `_ENCs`
-  (`build-mesh.yml:149-150`), which is the catalogue entry's `name`
-  (`mesh-catalog.py:50-52`). The plugin matches by equal strings. The
-  source's other attributes (office, zones and so on) are left out.
-- **Provenance in the file:** the source's address, its publication
-  date and the licence address. **No date of fetching or writing**: the
-  file must come out byte for byte the same whenever the source is the
-  same (section 5).
+  name: `DistrictId` as two digits plus `CGD` (1 → `01CGD`,
+  `mesh_name` in `mesh-districts.py`). A district's mesh already has
+  that name: the mesh workflow names a mesh after the district's chart
+  zip without `_ENCs` (`01CGD_ENCs.zip` → `01CGD`; the step "Plan the
+  builds" in `build-mesh.yml`), and that is the catalogue entry's `name`
+  (`entry_from_sidecar` in `mesh-catalog.py`). The plugin is to match by
+  equal strings. The source's other attributes (office, zones and so on)
+  are left out.
+- **Provenance in the file:** three top-level members: `source` (the
+  layer's address), `source_date` (its publication date) and `license`
+  (the licence address). **No date of fetching or writing**: the file
+  must come out byte for byte the same whenever the source is the same
+  (section 5).
 - **The date line:** as `docs/MESH.md`, "The date line": longitudes
   between −180 and 180, no polygon across the line, a district on both
   sides written as separate parts that end on the line (180 on the
@@ -94,8 +103,9 @@ catalogue is not the router's source for this.
 
 On the plugin's side (the owner's to fix): the plugin treats every entry
 of `<data dir>/mesh/` whose name does not start with a dot as a mesh and
-deletes those not in its download list (`src/plugin/meshes.ts:796-801`,
-`632-640`), so the outlines file cannot sit there under a plain name.
+deletes those not in its download list (`src/plugin/meshes.ts`, `onDisk`
+at lines 796-801 and `reconcileOnce` at 632-640), so the outlines file
+cannot sit there under a plain name.
 
 ## 3. The points: the source's own, with one exact change
 
@@ -130,29 +140,34 @@ changes.
 - **What it must not move:** 17 ordinary outline points of District 17's
   western part that come within 0.01° of the line near 65.02° N. They
   are not at the edge longitude.
-- **Why:** between 40° N and 51° N both 14CGD and 17CGD hold water on
-  the date line; with the strip open, water there would lie in no
-  district.
+- **Why:** with the strip open, water on the date line lies in no
+  district. The plugin's side reported that the 14CGD and 17CGD meshes
+  both hold water on the line between 40° N and 51° N, where a spot in
+  no district could be handed to the wrong mesh. That report is not
+  measured here.
 - After the move the two sides lie on the line but do not carry the
   same points (92 against 93 for District 14; the two sides of
   District 17 end at slightly different latitudes).
-- **What is written is what is checked:** the ring rules (closed, at
-  least four positions, longitudes and latitudes in range, no two
+- **What is written is what is checked:** the ring rules
+  (`ring_problems`: at least four positions, each two finite numbers,
+  longitudes and latitudes in range, the ring closed, no two
   neighbouring points more than 180° of longitude apart) are applied to
   each ring as the source has it and again to the ring as it is
   written. A ring can pass the first and fail the second: two
   neighbouring points 179.999994° apart become 180.000005° apart once
   one of them is on the line.
 
-Size, the owner's figures of 2026-11-30 with every attribute: 6,851,153
-bytes as GeoJSON, about 168,000 points. Reducing it was rejected: it
-moves the outlines, and the file is downloaded only when it changes
+Size, measured 2026-11-30: the source as the server answers, with every
+attribute, is 6,851,153 bytes; the file made from it is 6,593,766 bytes
+and holds 167,945 points. Reducing it was rejected: it moves the
+outlines, and the file is to be downloaded only when it changes
 (section 4).
 
 ## 4. How the catalogue tells the plugin
 
 The `WRPMESH2` meshes' catalogue has one top-level member beside
-`meshes`:
+`meshes`, written by `districts_note` in `mesh-catalog.py` (the values
+below show the shape only):
 
 ```json
 "districts": {
@@ -166,16 +181,19 @@ The `WRPMESH2` meshes' catalogue has one top-level member beside
 - **Exists:** the member is there. No member: no outlines file.
 - **Where:** `file` is a bare file name beside the catalogue, never a
   path or a URL, the plugin's existing rule for a mesh's `archive`
-  (`meshes.ts:177-179`).
-- **Changed:** the plugin compares `sha256` with the hash of its own
-  copy and downloads when they differ; the hash also verifies the
-  download. `build_date` is for people: set when the content changed.
-  (Meshes are downloaded again when `build_date` differs,
-  `meshes.ts:667`; for the outlines that would send the whole file to
-  every plugin on every rewrite of identical content.)
-- **Readers that do not know it:** the plugin's catalogue reader
-  requires only `meshes[]` and carries the rest of the object along
-  (`meshes.ts:708-709`, `729`). The catalogue's `version` is unchanged.
+  (`catalogEntryProblem` in `meshes.ts`, lines 177-179).
+- **Changed:** the plugin is to compare `sha256` with the hash of its
+  own copy and download when they differ; the hash also lets it verify
+  the download. `build_date` is for people: the time of the outlines
+  run that first wrote this content (a later run with the same file
+  keeps it). (Meshes are downloaded again when `build_date` differs,
+  `reconcileOnce` in `meshes.ts`, line 667; for the outlines that would
+  send the whole file to every plugin on every rewrite of identical
+  content.)
+- **Readers that do not know it:** the plugin's catalogue reader as it
+  is today requires only `meshes[]` and carries the rest of the object
+  along (`fetchCatalog` in `meshes.ts`, lines 708-709 and 729). The
+  catalogue's `version` is unchanged.
 
 ## 5. The workflow, the test run, the tests
 
@@ -186,43 +204,56 @@ month at 01:00 UTC, and by hand with the same `publish` test/release
 input as the other workflows (`release` only from the default branch;
 scheduled runs publish).
 
-Each run:
+There are two kinds of run, and they differ in where they write and in
+when: a **publishing run** (a scheduled run, or a manual one with
+`publish: release`) and a **test run** (a manual one with `publish:
+test`, the default).
+
+Every run, of either kind:
 
 1. downloads the layer from the address `mesh-districts.py --source-url`
    prints (the one place it is written), then `mesh-districts.py
    source.geojson -o districts.geojson` applies the date-line rule and
-   the checks and writes the file;
-2. finds out whether a catalogue is published, from listings (one folder
-   at a time, each only of a folder already seen to exist, so "none
-   yet" is never read from a listing that failed), and downloads it
-   when there is one;
-3. compares the file's SHA-256 with `districts.sha256` in that
-   catalogue;
-4. the same: stops; nothing is uploaded, the catalogue is not touched;
-5. different, or no `districts` member, or no catalogue yet: uploads the
-   file under its hashed name, then the catalogue (written by
-   `mesh-catalog.py --districts`, with `--check-urls`: the file must be
-   at its public address and exactly the member's size), the catalogue
-   last.
+   the checks and writes the file; a source the script refuses stops
+   the run here;
+2. keeps `districts.geojson` as a run artifact for 7 days;
+3. finds out whether a catalogue is published at
+   `charts/mesh-v2/mesh/index.json`, from listings (one folder at a
+   time, each only of a folder already seen to exist, so "none yet" is
+   never read from a listing that failed), and downloads it when there
+   is one;
+4. compares the file's SHA-256 with `districts.sha256` in that
+   catalogue and writes the result into the run's summary.
 
-**After a run that fails**, the published catalogue and the file it
-names always agree; which pair is published depends on where the run
-failed:
+Then the one step that writes to R2. It makes the catalogue with
+`mesh-catalog.py --districts` (from the published catalogue when there
+is one, else a new one with an empty list of meshes), reads the file's
+hashed name from it, uploads the file under that name, makes the
+catalogue again with `--check-urls` (the file must answer at its public
+address and be exactly the member's size), uploads the catalogue, and
+last adds the two links to the run's summary. What differs by kind of
+run:
 
-- **before the catalogue is uploaded** (the download of the layer, the
-  checks, the listing, the upload of the file, the check of the
-  published file): the file and the catalogue published before the run
-  are exactly as they were. A new file that was uploaded before the
-  failure may be left on R2 under its own name; nothing names it, and
-  the next run uploads the same bytes to the same name;
-- **after the catalogue is uploaded** (the only step left is writing the
-  run's summary): the new catalogue and the new file are published, and
-  the run is marked failed although it published. The next run finds the
-  hashes equal and does nothing.
+| | Publishing run | Test run |
+|---|---|---|
+| Writes under | `charts/mesh-v2/mesh/` | `charts-test/<branch>/mesh-v2/mesh/` |
+| Writes when | the hashes differ, or the published catalogue has no `districts` member, or there is no catalogue yet; with equal hashes the step is skipped and nothing is uploaded | every time, whatever the hashes |
+| Touches what is published | yes: that is its purpose | never: it only reads the published catalogue |
+| Fails before the catalogue is uploaded | the published file and catalogue are exactly as before; a new file already uploaded may be left under its own name, which nothing names | nothing published is touched; what an earlier test run staged is as before, and a new file may be left beside it |
+| Fails after the catalogue is uploaded (only the summary is left) | the new file and catalogue are published, and the run is marked failed although it published | the new file and catalogue are staged, and the run is marked failed although it staged them |
+| The next run of the same kind | finds the hashes equal and uploads nothing | stages both files again |
+
+In every one of those cases the catalogue names the file it gives the
+hash of: the file's name is its hash, and the catalogue is uploaded only
+after the file is at its address with the right size.
 
 The upload of the catalogue itself is one object written to R2; whether
 a failed upload can leave anything but the old or the new catalogue is
 not established here.
+
+Without the R2 secrets (a fork, for instance) the steps that read or
+write R2 are skipped: the run makes the file and keeps it as an
+artifact, nothing more.
 
 **Two workflows, one catalogue** (owner, 2026-11-30): the mesh workflow
 changes only the list of meshes; the outlines workflow changes only the
@@ -246,36 +277,47 @@ cancels it when another arrives; `queue: max` keeps up to 100 waiting.
 Read on GitHub's page "Control the concurrency of workflows and jobs",
 2026-11-30.)
 
-**Test run:** by hand with `publish: test`: the file and a catalogue go
-under `charts-test/<branch>/mesh-v2/mesh/`, whether or not the outlines
-changed; nothing under `charts/` is touched. GitHub starts a workflow by
-hand only when its file is on the default branch, so the first test run
-comes after the merge. The workflow has no unit test; a test run is its
-first proof.
+**The first test run** comes after the merge: GitHub starts a workflow
+by hand only when its file is on the default branch. The staged
+catalogue of a test run is the published one (when there is one) with
+that run's `districts` member. The workflow has no unit test; a test
+run is its first proof.
 
-**Tests** (expected values computed in the tests, never typed in):
+**Tests:**
 
-- the script that makes the file, on small hand-made outlines: the
-  names; the date-line points moved and nothing else; the same input
-  (also with its features in another order) gives the same bytes; no
-  point lost, only `DistrictId` and `name` kept; bad input refused and
-  nothing written (not nine districts; a district missing, repeated or
-  unknown; a longitude outside −180 to 180; a polygon across the line,
-  also one that crosses it only once its points are moved; a ring not
-  closed);
+- the script that makes the file (`tests/test_mesh_districts.py`), on
+  nine small hand-made districts: the names; the points at the edge
+  longitudes moved and nothing else (a point near the edge but not on
+  it stays); the same input, also with its features in another order,
+  gives the same bytes; no point lost, geometry types and holes kept,
+  only `DistrictId` and `name` kept as attributes; `--source-url`; and
+  the sources it refuses, each named and nothing written: not a
+  FeatureCollection; a district missing, repeated or unknown; a
+  geometry that is not a polygon; a ring too short or not closed; a
+  position that is not two finite numbers; a longitude or latitude out
+  of range; a polygon across the line, also one that crosses it only
+  once its points are moved; a source with no point at an edge
+  longitude;
 - the catalogue (`tests/test_mesh_catalog.py`): the `districts` member
-  with the file's hashed name, size and hash; a changed file gets a new
-  name; a mesh run keeps a published member unchanged; an outlines run
-  keeps the published list of meshes exactly; with no catalogue yet an
-  outlines run makes one and a mesh run then fills it; no member when
-  there is no file; a published file whose size differs from the member
-  fails the URL check.
+  with the file's hashed name, size and hash; the same file keeps the
+  published date and a changed file gets a new date and a new name; a
+  mesh run keeps a published member unchanged and rebuilds the meshes;
+  an outlines run keeps the published list of meshes exactly; with no
+  catalogue yet an outlines run makes one and a mesh run then fills it;
+  no member when there is no file; an outlines file or a published
+  catalogue that is not one is refused; a published file that is
+  missing or whose size differs from the member fails the URL check.
+
+Not tested by any of these: the workflows' own steps (the listings, the
+uploads, the order of the publishing step).
 
 **Measured on 2026-11-30:**
 
 - the server returned the same bytes on two requests minutes apart
-  (6,851,153 bytes, one SHA-256), so the hash comparison does not
-  publish when nothing changed;
+  (6,851,153 bytes, one SHA-256), and the file made from each was the
+  same; that is two requests on one day, not proof that it always does.
+  If it ever returns the same outlines in other digits, a publishing
+  run would publish a file that differs only in its text;
 - `mesh-districts.py` on the real layer: nine districts, 167,945
   points, 145 written at −180 and 146 at 180, no other point and no
   latitude changed (compared with the source point by point); the made
@@ -289,7 +331,10 @@ first proof.
   "Build District Outlines";
 - `queue: max` has not been seen working in this repo;
 - that the folder lines of an `aws s3 ls` listing read as the "is there
-  a catalogue" check expects.
+  a catalogue" check expects (a line `PRE <name>/` for a folder, the
+  name as the fourth field for a file);
+- that the published file answers at its public address, with its size,
+  at once after the upload (the `--check-urls` step relies on it).
 
 ## 6. What is known to be wrong with these outlines for this purpose
 

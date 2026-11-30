@@ -7,17 +7,23 @@ name: Build District Outlines
 # (docs/MESH-DISTRICTS.md). The WRPMESH1 meshes' catalogue,
 # charts/mesh/index.json, is not read or written here.
 #
-# Each run downloads the Coast Guard's layer, makes the file from it
-# (mesh-districts.py) and compares the file's hash with the one in the
-# published catalogue. The same: nothing is uploaded and the catalogue is
-# not touched. Different, or no note yet: the file is published, then the
-# catalogue (mesh-catalog.py --districts, which leaves the list of meshes
-# exactly as published).
+# Every run downloads the Coast Guard's layer, makes the file from it
+# (mesh-districts.py), reads the published catalogue and compares the
+# file's hash with the one that catalogue gives. Then, by kind of run:
 #
-# The file is published under a name that carries its own hash
-# (districts-<sha256>.geojson), so the file already published is never
-# replaced: whatever step of a run fails, the published catalogue still
-# names the file it gives the hash of.
+# - A publishing run (a scheduled run, or a manual one with 'release')
+#   writes under charts/mesh-v2/mesh/, and only when the hashes differ or
+#   there is no note or no catalogue yet: the file, then the catalogue
+#   (mesh-catalog.py --districts, which leaves the list of meshes exactly
+#   as published). With equal hashes it uploads nothing.
+# - A test run (a manual one with 'test', the default) writes the same
+#   two files under charts-test/<branch>/mesh-v2/mesh/ every time,
+#   whatever the hashes, and never writes under charts/.
+#
+# The file goes up under a name that carries its own hash
+# (districts-<sha256>.geojson), so a file already there is never
+# replaced: whichever step of a run fails, a catalogue names the file it
+# gives the hash of.
 #
 # No mesh is built or published here: this workflow is separate from
 # build-mesh.yml. Either may run first; each keeps the other's part of the
@@ -193,11 +199,14 @@ jobs:
       # without asking for the file, the name is read from it, the file is
       # uploaded under that name, and the catalogue is written again with
       # --check-urls (the file there, and exactly the note's size). The
-      # catalogue is uploaded last. Any failure stops the step. The
-      # published catalogue and the file it names always agree: a failure
-      # before the catalogue is uploaded leaves the pair published before
-      # this run exactly as it was; after it (only the summary is left)
-      # the new pair is published and the run is marked failed.
+      # catalogue is uploaded last. Any failure stops the step. Under the
+      # folder this run writes (charts/mesh-v2/ for a publishing run,
+      # charts-test/<branch>/mesh-v2/ for a test run) the catalogue and
+      # the file it names always agree: a failure before the catalogue is
+      # uploaded leaves the pair that was there exactly as it was; a
+      # failure after it (only the summary is left) leaves the new pair
+      # there, with the run marked failed. A test run never changes what
+      # is under charts/, whatever happens.
       - name: Publish (or stage) the outlines and the catalogue
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && (steps.mode.outputs.publish != 'true' || steps.compare.outputs.changed == 'true') }}
         env:

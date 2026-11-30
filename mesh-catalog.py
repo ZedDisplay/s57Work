@@ -46,8 +46,9 @@ fails.
   file        the bare file name, 'districts-<sha256>.geojson', in the
               catalogue's own folder
   bytes       its size
-  sha256      its hash: the plugin downloads the file again when this differs
-              from the hash of its own copy
+  sha256      its hash: a reader is to download the file again when this
+              differs from the hash of its own copy (the plugin does not
+              read this member yet; docs/MESH-DISTRICTS.md)
   build_date  when the content last changed (a file with the published hash
               keeps the published date)
 
