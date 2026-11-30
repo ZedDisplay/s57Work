@@ -1,30 +1,36 @@
 name: Build District Outlines
 
-# Publishes the file of US Coast Guard district outlines beside the mesh
-# catalogue, R2 charts/mesh/districts.geojson, and the note in the
-# catalogue (charts/mesh/index.json, member `districts`) that tells the
-# router plugin where the file is and when it changed
-# (docs/MESH-DISTRICTS.md).
+# Publishes the file of US Coast Guard district outlines beside the
+# catalogue of the WRPMESH2 meshes, R2 charts/mesh-v2/mesh/, and the note
+# in that catalogue (charts/mesh-v2/mesh/index.json, member `districts`)
+# that tells the router plugin which file it is and when it changed
+# (docs/MESH-DISTRICTS.md). The WRPMESH1 meshes' catalogue,
+# charts/mesh/index.json, is not read or written here.
 #
 # Each run downloads the Coast Guard's layer, makes the file from it
 # (mesh-districts.py) and compares the file's hash with the one in the
 # published catalogue. The same: nothing is uploaded and the catalogue is
 # not touched. Different, or no note yet: the file is published, then the
 # catalogue (mesh-catalog.py --districts, which leaves the list of meshes
-# exactly as published). A download or a check that fails stops the run
-# and what is published stays.
+# exactly as published).
+#
+# The file is published under a name that carries its own hash
+# (districts-<sha256>.geojson), so the file already published is never
+# replaced: whatever step of a run fails, the published catalogue still
+# names the file it gives the hash of.
 #
 # No mesh is built or published here: this workflow is separate from
-# build-mesh.yml and may run when a mesh release may not.
+# build-mesh.yml. Either may run first; each keeps the other's part of the
+# catalogue.
 
 on:
   workflow_dispatch:
     inputs:
       publish:
         description: >-
-          test: the file and a catalogue go to R2 charts-test/<branch>/mesh/ only;
+          test: the file and a catalogue go to R2 charts-test/<branch>/mesh-v2/mesh/ only;
           R2 charts/ is untouched.
-          release: publish to R2 charts/mesh/ when the outlines changed (default branch only).
+          release: publish to R2 charts/mesh-v2/mesh/ when the outlines changed (default branch only).
         type: choice
         required: true
         default: test
@@ -86,7 +92,7 @@ jobs:
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           if [ "$publish" = true ]; then
-            echo "This run PUBLISHES the district outlines to R2 charts/mesh/ when they changed." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "This run PUBLISHES the district outlines to R2 charts/mesh-v2/mesh/ when they changed." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "TEST run: the outlines go to run artifacts and R2 charts-test/ only; nothing published is touched." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -115,40 +121,55 @@ jobs:
 
       # The published catalogue: its `districts` note holds the hash this
       # run compares with, and its list of meshes is what the new catalogue
-      # keeps. A listing or a download that fails stops the run; so does a
-      # bucket with no catalogue yet (the outlines are published beside one).
+      # keeps. Whether there is one is read from listings, one folder at a
+      # time and only of a folder already seen to exist, so "there is none
+      # yet" is never taken from a listing that failed: a listing or a
+      # download that fails stops the run. With none yet, this run starts
+      # the catalogue (an empty list of meshes, which a mesh run then fills).
       - name: Read the published catalogue
+        id: published
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' }}
         run: |
+          set -eu
           BUCKET="${BUCKET%/}"
-          listing=$(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/mesh/") || {
-            echo "::error::could not list charts/mesh/ on R2"
-            exit 1
+          has() {   # $1 = a folder on R2 that exists; $2 = a file directly in it, or a folder in it with its slash
+            local listing a b c key
+            listing=$(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/$1") || {
+              echo "::error::could not list $1 on R2"
+              exit 1
+            }
+            while read -r a b c key; do
+              if [ "$a" = "PRE" ] && [ "$b" = "$2" ]; then return 0; fi
+              if [ "$key" = "$2" ]; then return 0; fi
+            done <<< "$listing"
+            return 1
           }
-          published=false
-          while read -r _ _ _ key; do
-            if [ "$key" = "index.json" ]; then published=true; fi
-          done <<< "$listing"
-          if ! $published; then
-            echo "::error::no mesh catalogue at charts/mesh/index.json yet; the outlines are published beside one"
-            exit 1
+          if has charts/ mesh-v2/ && has charts/mesh-v2/ mesh/ && has charts/mesh-v2/mesh/ index.json; then
+            bash ./r2-cp.sh "s3://$BUCKET/charts/mesh-v2/mesh/index.json" published-index.json || {
+              echo "::error::could not read the published catalogue"
+              exit 1
+            }
+            echo "catalogue=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No catalogue at charts/mesh-v2/mesh/index.json yet." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "catalogue=false" >> "$GITHUB_OUTPUT"
           fi
-          bash ./r2-cp.sh "s3://$BUCKET/charts/mesh/index.json" published-index.json || {
-            echo "::error::could not read the published catalogue"
-            exit 1
-          }
 
       - name: Compare with the published outlines
         id: compare
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' }}
         shell: python3 {0}
+        env:
+          CATALOGUE: ${{ steps.published.outputs.catalogue }}
         run: |
           import hashlib, json, os
 
           with open("districts.geojson", "rb") as f:
               made = hashlib.sha256(f.read()).hexdigest()
-          with open("published-index.json") as f:
-              note = json.load(f).get("districts")
+          note = None
+          if os.environ["CATALOGUE"] == "true":
+              with open("published-index.json") as f:
+                  note = json.load(f).get("districts")
           have = note.get("sha256") if isinstance(note, dict) else None
           changed = have != made
           if have is None:
@@ -163,44 +184,50 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"changed={'true' if changed else 'false'}\n")
 
-      # The file first, the catalogue last: the catalogue never names a
-      # file that did not land. mesh-catalog.py asks for the published file
-      # (--check-urls: there, and exactly the note's size) before the
-      # catalogue is written; any failure stops the step and the old
-      # catalogue stays.
-      - name: Publish the outlines and the catalogue
-        if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && steps.mode.outputs.publish == 'true' && steps.compare.outputs.changed == 'true' }}
+      # A publishing run writes under charts/mesh-v2/ and only when the
+      # outlines changed; a test run writes the same two files under
+      # charts-test/<branch>/mesh-v2/ every time and never touches charts/.
+      #
+      # The file's published name is the catalogue writer's to give (it
+      # carries the file's hash), so the catalogue is written here first
+      # without asking for the file, the name is read from it, the file is
+      # uploaded under that name, and the catalogue is written again with
+      # --check-urls (the file there, and exactly the note's size). The
+      # catalogue is uploaded last. Any failure stops the step; the file
+      # and the catalogue published before are untouched, whatever failed.
+      - name: Publish (or stage) the outlines and the catalogue
+        if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && (steps.mode.outputs.publish != 'true' || steps.compare.outputs.changed == 'true') }}
+        env:
+          PUBLISH: ${{ steps.mode.outputs.publish }}
+          CATALOGUE: ${{ steps.published.outputs.catalogue }}
         run: |
+          set -eu
           BUCKET="${BUCKET%/}"
           PUB="${R2_PUBLIC_URL%/}"
           case "$BUCKET" in
             */*) PUB="$PUB/${BUCKET#*/}" ;;
           esac
-          bash ./r2-cp.sh districts.geojson "s3://$BUCKET/charts/mesh/districts.geojson"
-          python3 mesh-catalog.py --districts districts.geojson --previous published-index.json \
-            --public-url "$PUB/charts" -o index.json --check-urls
-          bash ./r2-cp.sh index.json "s3://$BUCKET/charts/mesh/index.json"
-          echo "Published charts/mesh/districts.geojson and charts/mesh/index.json." | tee -a "$GITHUB_STEP_SUMMARY"
-
-      # Test pathway: the same two files under charts-test/<branch>/mesh/,
-      # whether or not the outlines changed; R2 charts/ is never touched.
-      # The staged catalogue is the published one with this run's note.
-      - name: Stage to R2 charts-test/<branch>/mesh/
-        if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && steps.mode.outputs.publish != 'true' }}
-        run: |
-          BUCKET="${BUCKET%/}"
-          prefix="charts-test/$REF"
-          PUB="${R2_PUBLIC_URL%/}"
-          case "$BUCKET" in
-            */*) PUB="$PUB/${BUCKET#*/}" ;;
-          esac
-          bash ./r2-cp.sh districts.geojson "s3://$BUCKET/$prefix/mesh/districts.geojson"
-          python3 mesh-catalog.py --districts districts.geojson --previous published-index.json \
-            --public-url "$PUB/$prefix" -o index.json --check-urls
-          bash ./r2-cp.sh index.json "s3://$BUCKET/$prefix/mesh/index.json"
+          if [ "$PUBLISH" = true ]; then
+            root="charts/mesh-v2"
+          else
+            root="charts-test/$REF/mesh-v2"
+          fi
+          previous=()
+          if [ "$CATALOGUE" = true ]; then
+            previous=(--previous published-index.json)
+          fi
+          python3 mesh-catalog.py --districts districts.geojson "${previous[@]}" --public-url "$PUB/$root" -o index.json
+          name=$(python3 -c "import json; print(json.load(open('index.json'))['districts']['file'])")
+          bash ./r2-cp.sh districts.geojson "s3://$BUCKET/$root/mesh/$name"
+          python3 mesh-catalog.py --districts districts.geojson "${previous[@]}" --public-url "$PUB/$root" -o index.json --check-urls
+          bash ./r2-cp.sh index.json "s3://$BUCKET/$root/mesh/index.json"
           {
-            echo "### Test outputs (not published)"
+            if [ "$PUBLISH" = true ]; then
+              echo "### Published"
+            else
+              echo "### Test outputs (not published)"
+            fi
             echo
-            echo "- [districts.geojson]($PUB/$prefix/mesh/districts.geojson)"
-            echo "- [index.json]($PUB/$prefix/mesh/index.json)"
+            echo "- [$name]($PUB/$root/mesh/$name)"
+            echo "- [index.json]($PUB/$root/mesh/index.json)"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -172,9 +172,11 @@ class Districts(unittest.TestCase):
             with open(p, "rb") as fh:
                 raw = fh.read()
             note, problems = mc.districts_note(p, now=THEN)
+        sha256 = hashlib.sha256(raw).hexdigest()
         self.assertEqual(problems, [])
-        self.assertEqual(note, {"file": mc.DISTRICTS_FILE, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        self.assertEqual(note, {"file": "districts-" + sha256 + ".geojson", "bytes": len(raw), "sha256": sha256,
                                 "build_date": mc.stamp(THEN)})
+        self.assertEqual(note["file"], mc.districts_file(sha256))
         self.assertTrue(mc.ISO_RE.match(note["build_date"]))
 
     def test_an_outlines_run_writes_the_note_and_leaves_the_meshes_exactly_as_published(self):
@@ -201,6 +203,9 @@ class Districts(unittest.TestCase):
             changed = mc.catalog_with_districts(copy.deepcopy(first), p, PUB, now=LATER)[0]
         self.assertNotEqual(changed["districts"]["sha256"], first["districts"]["sha256"])
         self.assertEqual(changed["districts"]["build_date"], mc.stamp(LATER))
+        # A changed file is a new file: the published one keeps its name and is never replaced in place.
+        self.assertNotEqual(changed["districts"]["file"], first["districts"]["file"])
+        self.assertEqual(changed["districts"]["file"], "districts-" + changed["districts"]["sha256"] + ".geojson")
 
     def test_a_mesh_run_keeps_the_published_note_and_rebuilds_the_meshes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -238,10 +243,23 @@ class Districts(unittest.TestCase):
             self.assertIsNone(cat, kw)
             self.assertTrue(any(text in p for p in problems), (text, problems))
 
-    def test_an_outlines_run_needs_a_published_catalogue(self):
+    def test_an_outlines_run_with_no_catalogue_yet_makes_one_and_a_mesh_run_then_fills_it(self):
         with tempfile.TemporaryDirectory() as d:
             p = self.file(d)
-            for previous in (None, [], {"version": 1}):
+            note = mc.districts_note(p, now=THEN)[0]
+            cat, problems = mc.catalog_with_districts(None, p, PUB, now=THEN)
+            self.assertEqual(problems, [])
+            self.assertEqual(cat, {"version": mc.CATALOG_VERSION, "updated": mc.stamp(THEN), "meshes": [], "districts": note})
+            paths = self.sidecars(d, sidecar("05CGD"))
+            filled, problems = mc.build_catalog(paths, PUB, now=LATER, previous=copy.deepcopy(cat))
+        self.assertEqual(problems, [])
+        self.assertEqual(filled["districts"], note)
+        self.assertEqual([m["name"] for m in filled["meshes"]], ["05CGD"])
+
+    def test_a_published_catalogue_that_is_not_one_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.file(d)
+            for previous in ([], {"version": 1}, {"meshes": "none"}):
                 cat, problems = mc.catalog_with_districts(previous, p, PUB)
                 self.assertIsNone(cat)
                 self.assertTrue(problems)
@@ -257,7 +275,7 @@ class Districts(unittest.TestCase):
                 return 200, str(note["bytes"])
             cat, problems = mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, check_urls=True, head_fn=right)
             self.assertEqual(problems, [])
-            self.assertEqual(asked, [f"{PUB}/mesh/{mc.DISTRICTS_FILE}"])
+            self.assertEqual(asked, [PUB + "/mesh/districts-" + note["sha256"] + ".geojson"])
             for head in (lambda u: (200, str(note["bytes"] + 1)), lambda u: (200, str(note["bytes"] - 1)),
                          lambda u: (404, str(note["bytes"])), lambda u: (200, None)):
                 self.assertTrue(mc.catalog_with_districts(copy.deepcopy(PUBLISHED), p, PUB, check_urls=True, head_fn=head)[1])
@@ -276,13 +294,23 @@ class Districts(unittest.TestCase):
             with open(out1) as fh:
                 cat1 = json.load(fh)
             self.assertEqual(cat1["meshes"], PUBLISHED["meshes"])
-            self.assertEqual(cat1["districts"]["file"], mc.DISTRICTS_FILE)
+            self.assertEqual(cat1["districts"]["file"], "districts-" + cat1["districts"]["sha256"] + ".geojson")
             self.sidecars(d, sidecar("05CGD"))
             mc.main(["--sidecars", os.path.join(d, "sidecars"), "--previous", out1, "--public-url", PUB, "-o", out2])
             with open(out2) as fh:
                 cat2 = json.load(fh)
             self.assertEqual(cat2["districts"], cat1["districts"])
             self.assertEqual([m["name"] for m in cat2["meshes"]], ["05CGD"])
+
+    def test_main_an_outlines_run_with_no_catalogue_yet_writes_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, out = self.file(d), os.path.join(d, "index.json")
+            mc.main(["--districts", p, "--public-url", PUB, "-o", out])
+            with open(out) as fh:
+                cat = json.load(fh)
+        self.assertEqual(cat["meshes"], [])
+        self.assertEqual(cat["version"], mc.CATALOG_VERSION)
+        self.assertEqual(cat["districts"]["file"], "districts-" + cat["districts"]["sha256"] + ".geojson")
 
     def test_main_refuses_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -294,7 +322,6 @@ class Districts(unittest.TestCase):
             with open(published, "w") as fh:
                 json.dump(PUBLISHED, fh)
             for argv in (["--districts", bad, "--previous", published, "--public-url", PUB, "-o", out],      # a bad file
-                         ["--districts", p, "--public-url", PUB, "-o", out],                                # no --previous
                          ["--districts", p, "--previous", bad, "--public-url", PUB, "-o", out],              # unreadable one
                          ["--districts", p, "--sidecars", d, "--previous", published, "--public-url", PUB, "-o", out],
                          ["--public-url", PUB, "-o", out]):                                                 # neither run

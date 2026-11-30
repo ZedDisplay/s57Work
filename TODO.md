@@ -22,6 +22,20 @@
   it cannot open (the plugin then drops it with a warning and routes on
   the coastline there).
 
+  2026-11-30, WRITTEN, NOT YET RUN ON GITHUB, NOT YET ON `main` (names
+  decided with the owner that day; `docs/MESH.md`, CI): the mesh
+  workflow now writes only a place of the new meshes' own, with the same
+  file names and layout inside: R2 `charts/mesh-v2/<D>_mesh.tar.zst`,
+  `charts/mesh-v2/<D>_mesh.json`, `charts/mesh-v2/mesh/<D>/`, the
+  catalogue `charts/mesh-v2/mesh/index.json`, and the GitHub release
+  `mesh-v2`; a test run stages under `charts-test/<branch>/mesh-v2/` and
+  still writes no catalogue there. The `WRPMESH1` files (`charts/…`,
+  `charts/mesh/`, the `latest` release) are never written by it. Once
+  that is on `main`, a chart release no longer endangers the installed
+  meshes and the rule above ends. Still owed: the plugin's setting for
+  the new format has to read `charts/mesh-v2/mesh/index.json`; and the
+  mesh workflow's first run (the entry below).
+
 - **Mesh build from source cells: what is still owed** (2026-11-24). The
   build in `mesh/` was replaced (CHANGELOG, `docs/MESH.md`). Owed:
   1. `.github/workflows/build-mesh.yml` is rewritten (each build job

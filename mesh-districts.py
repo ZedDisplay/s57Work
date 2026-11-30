@@ -31,7 +31,10 @@ fewer than four positions; a position that is not two finite numbers, a
 longitude outside -180 to 180 or a latitude outside -90 to 90; a ring
 with two neighbouring points more than 180 degrees of longitude apart
 (a polygon across the date line); a source with no point at one of the
-edge longitudes (its edge is no longer where the rule expects it).
+edge longitudes (its edge is no longer where the rule expects it). The
+ring rules are applied twice: to each ring as the source has it, and
+again to the ring as it is written, with its date-line points on the
+line.
 """
 import argparse
 import json
@@ -142,6 +145,14 @@ def make_districts(source):
             by_id[did] = None
             continue
         rings = [[on_the_line(r, moved) for r in p] for p in polygons]
+        # What is written is what is checked: the same rules again on the rings as they now are. A ring can
+        # pass as the source has it and break a rule once a point is on the line (two neighbouring points
+        # 179.999994 degrees apart become 180.000005 apart).
+        bad = [b for p in rings for r in p for b in ring_problems(r)]
+        if bad:
+            problems += [f"district {did}: with its date-line points on the line: {b}" for b in bad]
+            by_id[did] = None
+            continue
         geometry = ({"type": "Polygon", "coordinates": rings[0]} if f["geometry"]["type"] == "Polygon"
                     else {"type": "MultiPolygon", "coordinates": rings})
         by_id[did] = {"type": "Feature", "properties": {"DistrictId": did, "name": mesh_name(did)}, "geometry": geometry}

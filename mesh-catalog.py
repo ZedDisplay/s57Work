@@ -3,7 +3,7 @@
 the signalk-weather-router-plus plugin downloads meshes from.
 
     mesh-catalog.py --sidecars DIR --public-url https://host/US-ENC/charts -o index.json [--previous PUBLISHED.json] [--check-urls]
-    mesh-catalog.py --districts districts.geojson --previous PUBLISHED.json --public-url https://host/US-ENC/charts -o index.json [--check-urls]
+    mesh-catalog.py --districts districts.geojson --public-url https://host/US-ENC/charts -o index.json [--previous PUBLISHED.json] [--check-urls]
 
 The catalogue holds two things, each written by its own workflow
 (docs/MESH-DISTRICTS.md): `meshes`, the list of published meshes (the
@@ -11,7 +11,9 @@ mesh workflow, --sidecars), and `districts`, the note that says where
 the file of Coast Guard district outlines is (the outlines workflow,
 --districts). A run changes only its own part: the other part comes
 from the published catalogue (--previous) exactly as it was published,
-unchecked and unchanged.
+unchecked and unchanged. Either run may be the first: without
+--previous a mesh run writes a catalogue with no `districts`, and an
+outlines run one with an empty list of meshes.
 
 One entry per `<name>_mesh.json` sidecar in DIR. Every entry carries,
 and is checked for, the fields the plugin requires (it sets aside an
@@ -35,9 +37,14 @@ least MIN_ARCHIVE_BYTES and no more than the unpacked `bytes`. Any
 failure exits 1 and nothing is written.
 
 The `districts` member, written from the outlines file mesh-districts.py
-makes (published beside the catalogue as DISTRICTS_FILE):
+makes. The file is published beside the catalogue under a name that
+carries its own hash (districts_file): a changed file is a new file, the
+published one is never replaced in place, so the file a catalogue names
+and the hash it gives for it cannot disagree, whatever step of a run
+fails.
 
-  file        the bare file name, in the catalogue's own folder
+  file        the bare file name, 'districts-<sha256>.geojson', in the
+              catalogue's own folder
   bytes       its size
   sha256      its hash: the plugin downloads the file again when this differs
               from the hash of its own copy
@@ -66,8 +73,12 @@ CATALOG_VERSION = 1
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$")
 MIN_ARCHIVE_BYTES = 1_000_000
-# The outlines file's name, in the catalogue's own folder (charts/mesh/).
-DISTRICTS_FILE = "districts.geojson"
+
+
+def districts_file(sha256):
+    """The outlines file's name in the catalogue's own folder: it carries
+    the file's hash, so two different files never share a name."""
+    return f"districts-{sha256}.geojson"
 
 
 def entry_from_sidecar(s, public_url):
@@ -235,9 +246,10 @@ def districts_note(path, now=None):
             raw = fh.read()
         collection = json.loads(raw)
     except (OSError, ValueError) as ex:
-        return None, [f"{DISTRICTS_FILE}: {path} cannot be read as JSON: {ex}"]
-    note = {"file": DISTRICTS_FILE, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "build_date": stamp(now)}
-    return note, [f"{DISTRICTS_FILE}: {b}" for b in validate_districts(collection)]
+        return None, [f"the outlines file {path} cannot be read as JSON: {ex}"]
+    sha256 = hashlib.sha256(raw).hexdigest()
+    note = {"file": districts_file(sha256), "bytes": len(raw), "sha256": sha256, "build_date": stamp(now)}
+    return note, [f"the outlines file {path}: {b}" for b in validate_districts(collection)]
 
 
 def check_districts_url(note, public_url, head_fn=head):
@@ -252,9 +264,13 @@ def catalog_with_districts(previous, districts_path, public_url, check_urls=Fals
     """(catalogue dict, problems) of an outlines run: the published
     catalogue (`previous`) with its `districts` member written from the
     outlines file; everything else in it, the list of meshes above all,
-    exactly as published. A file with the published name, size and hash
-    keeps the published `build_date`: the date says when the content
-    last changed."""
+    exactly as published. With no catalogue published yet (`previous`
+    None) the catalogue is new, its list of meshes empty: a mesh run
+    fills it and keeps the member. A file with the published name, size
+    and hash keeps the published `build_date`: the date says when the
+    content last changed."""
+    if previous is None:
+        previous = {"version": CATALOG_VERSION, "updated": None, "meshes": []}
     if not isinstance(previous, dict) or not isinstance(previous.get("meshes"), list):
         return None, ["the published catalogue is not a mesh catalogue (no meshes[])"]
     note, problems = districts_note(districts_path, now)
@@ -276,7 +292,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sidecars", help="a mesh run: directory of <name>_mesh.json sidecars")
     ap.add_argument("--districts", help="an outlines run: the outlines file mesh-districts.py made")
-    ap.add_argument("--previous", help="the published catalogue: the part this run does not write is taken from it")
+    ap.add_argument("--previous", help="the published catalogue: the part this run does not write is taken from it "
+                                       "(leave it out only when no catalogue is published yet)")
     ap.add_argument("--public-url", required=True, help="absolute URL of the folder holding the archives (…/charts)")
     ap.add_argument("-o", "--out", required=True, help="index.json to write")
     ap.add_argument("--check-urls", action="store_true",
@@ -296,8 +313,6 @@ def main(argv=None):
         if not isinstance(previous, dict):
             sys.exit(f"--previous {a.previous}: not a mesh catalogue")
     if a.districts:
-        if previous is None:
-            sys.exit("--districts needs --previous: the list of meshes is taken from the published catalogue")
         cat, problems = catalog_with_districts(previous, a.districts, a.public_url, check_urls=a.check_urls)
     else:
         paths = glob.glob(os.path.join(a.sidecars, "*_mesh.json"))

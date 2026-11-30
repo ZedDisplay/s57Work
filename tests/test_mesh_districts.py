@@ -205,6 +205,19 @@ class Refused(unittest.TestCase):
             s["features"][0]["geometry"]["coordinates"][0] = square(170, 10, -170, 20)
         self.assert_named(change, "district 1: a polygon across the date line")
 
+    def test_a_ring_that_crosses_the_line_only_once_its_points_are_moved(self):
+        # From the source's edge to just east of Greenwich: under half a turn apart as the source has it,
+        # over half a turn once the edge point is on the line.
+        ring = square(EDGE_EAST, -5, 0.000005, 39)
+        self.assertEqual(md.ring_problems(ring), [])
+        self.assertLess(0.000005 - EDGE_EAST, 180)
+        self.assertGreater(0.000005 - md.DATE_LINE_EDGE[EDGE_EAST], 180)
+
+        def change(s):
+            s["features"][-2]["geometry"]["coordinates"][0] = [ring]
+        self.assertEqual(source()["features"][-2]["properties"]["DistrictId"], 14)
+        self.assert_named(change, "district 14: with its date-line points on the line: a polygon across the date line")
+
     def test_a_source_whose_edge_has_moved(self):
         def change(s):
             for f in s["features"]:
