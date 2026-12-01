@@ -73,7 +73,8 @@ catalogue is not the router's source for this.
   `charts-test/<branch>/mesh-v2/mesh/` instead; section 5.)
 - **Name:** `districts-<sha256>.geojson`, the SHA-256 of the file's own
   bytes (`districts_file` in `mesh-catalog.py`). A changed file is a new
-  file; the one already published is never replaced in place. So a
+  file; the one already published is never overwritten with other
+  content (a run can only write the same bytes to the same name). So a
   catalogue never names a file other than the one it gives the hash of,
   whichever step of a run fails (section 5). (Until a review of
   2026-11-30 the name was fixed, `districts.geojson`, and a failed check
@@ -209,6 +210,9 @@ when: a **publishing run** (a scheduled run, or a manual one with
 `publish: release`) and a **test run** (a manual one with `publish:
 test`, the default).
 
+What follows is the workflow's own conditions, step by step. A step that
+fails stops the run.
+
 Every run, of either kind:
 
 1. downloads the layer from the address `mesh-districts.py --source-url`
@@ -216,45 +220,53 @@ Every run, of either kind:
    source.geojson -o districts.geojson` applies the date-line rule and
    the checks and writes the file; a source the script refuses stops
    the run here;
-2. keeps `districts.geojson` as a run artifact for 7 days;
-3. finds out whether a catalogue is published at
+2. keeps `districts.geojson` as a run artifact for 7 days.
+
+The remaining steps run only when the R2 secrets are set. Without them
+(a fork, for instance) the run ends here, whatever its kind: it has made
+the file and kept it as an artifact, nothing more. With them:
+
+3. the run finds out whether a catalogue is published at
    `charts/mesh-v2/mesh/index.json`, from listings (one folder at a
    time, each only of a folder already seen to exist, so "none yet" is
    never read from a listing that failed), and downloads it when there
    is one;
-4. compares the file's SHA-256 with `districts.sha256` in that
-   catalogue and writes the result into the run's summary.
+4. it compares the file's SHA-256 with `districts.sha256` in that
+   catalogue and writes the result into the run's summary. The result
+   is "changed" when the hashes differ, when the catalogue has no
+   `districts` member, and when there is no catalogue;
+5. the writing step. It runs in a test run whatever step 4 found, and in
+   a publishing run only when step 4 found "changed". Its commands, in
+   this order: make the catalogue with `mesh-catalog.py --districts`
+   (from the published catalogue when there is one, else a new one with
+   an empty list of meshes); read the file's hashed name from it; upload
+   the file under that name; make the catalogue again with
+   `--check-urls` (the file must answer at its public address and be
+   exactly the member's size); upload the catalogue; add the two links
+   to the run's summary.
 
-Then the one step that writes to R2. It makes the catalogue with
-`mesh-catalog.py --districts` (from the published catalogue when there
-is one, else a new one with an empty list of meshes), reads the file's
-hashed name from it, uploads the file under that name, makes the
-catalogue again with `--check-urls` (the file must answer at its public
-address and be exactly the member's size), uploads the catalogue, and
-last adds the two links to the run's summary. What differs by kind of
-run:
+What differs by kind of run in step 5:
 
 | | Publishing run | Test run |
 |---|---|---|
 | Writes under | `charts/mesh-v2/mesh/` | `charts-test/<branch>/mesh-v2/mesh/` |
-| Writes when | the hashes differ, or the published catalogue has no `districts` member, or there is no catalogue yet; with equal hashes the step is skipped and nothing is uploaded | every time, whatever the hashes |
-| Touches what is published | yes: that is its purpose | never: it only reads the published catalogue |
-| Fails before the catalogue is uploaded | the published file and catalogue are exactly as before; a new file already uploaded may be left under its own name, which nothing names | nothing published is touched; what an earlier test run staged is as before, and a new file may be left beside it |
-| Fails after the catalogue is uploaded (only the summary is left) | the new file and catalogue are published, and the run is marked failed although it published | the new file and catalogue are staged, and the run is marked failed although it staged them |
-| The next run of the same kind, after a run that failed before the catalogue was uploaded | finds what that run found (the old hash, or no `districts` member, or no catalogue) and tries again | stages both files again |
-| The next run of the same kind, after a run that uploaded the catalogue | finds the hashes equal, if the source has not changed in between, and uploads nothing | stages both files again |
+| Step 5 runs | only when step 4 found "changed"; otherwise it is skipped and nothing is uploaded | whatever step 4 found |
+| Touches what is published | yes, when step 5 runs | never: it only reads the published catalogue |
+| Step 5 fails before the catalogue is uploaded | the published file and catalogue are exactly as before; a new file already uploaded may be left under its own name, which nothing names | nothing published is touched; what an earlier test run staged is as before, and a new file may be left beside it |
+| Step 5 fails after the catalogue is uploaded (only the summary is left) | the new file and catalogue are published, and the run is marked failed although it published | the new file and catalogue are staged, and the run is marked failed although it staged them |
 
 In every one of those cases the catalogue names the file it gives the
 hash of: the file's name is its hash, and the catalogue is uploaded only
 after the file is at its address with the right size.
 
+Nothing is carried from one run to the next. A later run applies the
+same steps to what it finds then: the source as the server gives it
+then, and the catalogue as it is on R2 then. What an earlier run did, or
+failed to do, counts only through what it left on R2.
+
 The upload of the catalogue itself is one object written to R2; whether
 a failed upload can leave anything but the old or the new catalogue is
 not established here.
-
-Without the R2 secrets (a fork, for instance) the steps that read or
-write R2 are skipped: the run makes the file and keeps it as an
-artifact, nothing more.
 
 **Two workflows, one catalogue** (owner, 2026-11-30): the mesh workflow
 changes only the list of meshes; the outlines workflow changes only the
@@ -316,12 +328,7 @@ uploads, the order of the publishing step).
 
 - the server returned the same bytes on two requests minutes apart
   (6,851,153 bytes, one SHA-256), and the file made from each was the
-  same; that is two requests on one day, not proof that it always does.
-  What a run does with any other answer is fixed by the code, not by
-  this measurement: a source the script refuses stops the run and
-  nothing is published (among the refusals: no point at exactly one of
-  the two edge longitudes, `make_districts`); a file whose hash is not
-  the published one is published by a publishing run;
+  same; that is two requests on one day, not proof that it always does;
 - `mesh-districts.py` on the real layer: nine districts, 167,945
   points, 145 written at −180 and 146 at 180, no other point and no
   latitude changed (compared with the source point by point); the made

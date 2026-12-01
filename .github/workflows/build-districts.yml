@@ -7,18 +7,20 @@ name: Build District Outlines
 # (docs/MESH-DISTRICTS.md). The WRPMESH1 meshes' catalogue,
 # charts/mesh/index.json, is not read or written here.
 #
-# Every run downloads the Coast Guard's layer, makes the file from it
-# (mesh-districts.py), reads the published catalogue and compares the
-# file's hash with the one that catalogue gives. Then, by kind of run:
+# Every run downloads the Coast Guard's layer and makes the file from it
+# (mesh-districts.py). With the R2 secrets set it then reads the
+# published catalogue and compares the file's hash with the one that
+# catalogue gives, and the writing step runs by kind of run (without the
+# secrets nothing on R2 is read or written):
 #
-# - A publishing run (a scheduled run, or a manual one with 'release')
-#   writes under charts/mesh-v2/mesh/, and only when the hashes differ or
-#   there is no note or no catalogue yet: the file, then the catalogue
-#   (mesh-catalog.py --districts, which leaves the list of meshes exactly
-#   as published). With equal hashes it uploads nothing.
-# - A test run (a manual one with 'test', the default) writes the same
-#   two files under charts-test/<branch>/mesh-v2/mesh/ every time,
-#   whatever the hashes, and never writes under charts/.
+# - In a publishing run (a scheduled run, or a manual one with 'release')
+#   it runs only when the hashes differ or there is no note or no
+#   catalogue yet, and writes under charts/mesh-v2/mesh/: the file, then
+#   the catalogue (mesh-catalog.py --districts, which leaves the list of
+#   meshes exactly as published). With equal hashes it is skipped.
+# - In a test run (a manual one with 'test', the default) it runs
+#   whatever the hashes, writes the same two files under
+#   charts-test/<branch>/mesh-v2/mesh/, and never writes under charts/.
 #
 # The file goes up under a name that carries its own hash
 # (districts-<sha256>.geojson), so a file already there is never
@@ -190,9 +192,10 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"changed={'true' if changed else 'false'}\n")
 
-      # A publishing run writes under charts/mesh-v2/ and only when the
-      # outlines changed; a test run writes the same two files under
-      # charts-test/<branch>/mesh-v2/ every time and never touches charts/.
+      # In a publishing run this step runs only when the comparison above
+      # found a change, and writes under charts/mesh-v2/; in a test run it
+      # runs whatever the comparison found, writes the same two files under
+      # charts-test/<branch>/mesh-v2/, and never touches charts/.
       #
       # The file's published name is the catalogue writer's to give (it
       # carries the file's hash), so the catalogue is written here first
