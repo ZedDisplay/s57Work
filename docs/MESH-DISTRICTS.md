@@ -241,7 +241,8 @@ run:
 | Touches what is published | yes: that is its purpose | never: it only reads the published catalogue |
 | Fails before the catalogue is uploaded | the published file and catalogue are exactly as before; a new file already uploaded may be left under its own name, which nothing names | nothing published is touched; what an earlier test run staged is as before, and a new file may be left beside it |
 | Fails after the catalogue is uploaded (only the summary is left) | the new file and catalogue are published, and the run is marked failed although it published | the new file and catalogue are staged, and the run is marked failed although it staged them |
-| The next run of the same kind | finds the hashes equal and uploads nothing | stages both files again |
+| The next run of the same kind, after a run that failed before the catalogue was uploaded | finds what that run found (the old hash, or no `districts` member, or no catalogue) and tries again | stages both files again |
+| The next run of the same kind, after a run that uploaded the catalogue | finds the hashes equal, if the source has not changed in between, and uploads nothing | stages both files again |
 
 In every one of those cases the catalogue names the file it gives the
 hash of: the file's name is its hash, and the catalogue is uploaded only
@@ -316,8 +317,11 @@ uploads, the order of the publishing step).
 - the server returned the same bytes on two requests minutes apart
   (6,851,153 bytes, one SHA-256), and the file made from each was the
   same; that is two requests on one day, not proof that it always does.
-  If it ever returns the same outlines in other digits, a publishing
-  run would publish a file that differs only in its text;
+  What a run does with any other answer is fixed by the code, not by
+  this measurement: a source the script refuses stops the run and
+  nothing is published (among the refusals: no point at exactly one of
+  the two edge longitudes, `make_districts`); a file whose hash is not
+  the published one is published by a publishing run;
 - `mesh-districts.py` on the real layer: nine districts, 167,945
   points, 145 written at −180 and 146 at 180, no other point and no
   latitude changed (compared with the source point by point); the made
