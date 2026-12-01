@@ -8,10 +8,13 @@ name: Build District Outlines
 # charts/mesh/index.json, is not read or written here.
 #
 # Every run downloads the Coast Guard's layer and makes the file from it
-# (mesh-districts.py). With the R2 secrets set it then reads the
-# published catalogue and compares the file's hash with the one that
-# catalogue gives, and the writing step runs by kind of run (without the
-# secrets nothing on R2 is read or written):
+# (mesh-districts.py). The steps after that each run only when the
+# secrets R2_ACCOUNT_ID and R2_PUBLIC_URL are both set (that is all their
+# condition tests; with either unset nothing on R2 is read or written,
+# and with them set but the access keys missing the listing fails and
+# the run stops). They read the published catalogue and compare the
+# file's hash with the one that catalogue gives; then the writing step
+# runs by kind of run:
 #
 # - In a publishing run (a scheduled run, or a manual one with 'release')
 #   it runs only when the hashes differ or there is no note or no

@@ -222,9 +222,15 @@ Every run, of either kind:
    the run here;
 2. keeps `districts.geojson` as a run artifact for 7 days.
 
-The remaining steps run only when the R2 secrets are set. Without them
-(a fork, for instance) the run ends here, whatever its kind: it has made
-the file and kept it as an artifact, nothing more. With them:
+The remaining steps each carry the same condition: the two secrets
+`R2_ACCOUNT_ID` and `R2_PUBLIC_URL` are both set. That is all the
+condition tests. With either of them unset (a fork, for instance) the
+steps are skipped and the run ends here, whatever its kind: it has made
+the file and kept it as an artifact, nothing more. The access keys
+(`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) and `R2_BUCKET` are not
+tested: with the two set and one of those missing or wrong, step 3 is
+attempted, its listing fails, and the run stops there. With the two
+set:
 
 3. the run finds out whether a catalogue is published at
    `charts/mesh-v2/mesh/index.json`, from listings (one folder at a
