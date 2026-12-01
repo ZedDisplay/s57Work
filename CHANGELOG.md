@@ -39,12 +39,52 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reads both formats.
   `.github/workflows/build-mesh.yml` is rewritten for it (each build job
   downloads its own district's zip from NOAA and builds from it alone)
-  and **has not yet been run; a release
-  run would publish `WRPMESH2` over the `WRPMESH1` meshes**.
+  and **has not yet been run**. It publishes the `WRPMESH2` meshes to a
+  place of their own, with the same file names and layout inside: R2
+  `charts/mesh-v2/<D>_mesh.tar.zst`, `charts/mesh-v2/<D>_mesh.json`,
+  `charts/mesh-v2/mesh/<D>/`, the catalogue
+  `charts/mesh-v2/mesh/index.json`, and the GitHub release `mesh-v2`
+  (created when missing). The `WRPMESH1` meshes in `charts/`, their
+  catalogue `charts/mesh/index.json` and their files on the `latest`
+  release are never written by it, so both sets stay downloadable side
+  by side and a chart release no longer endangers installed meshes.
+  `release-notes.sh` lists both sets.
 
 ### Added
-- `mesh-catalog.py` writes and validates the mesh catalogue
-  `charts/mesh/index.json` that the router plugin downloads meshes from.
+- District outlines beside the mesh catalogue (`docs/MESH-DISTRICTS.md`):
+  `mesh-districts.py` makes `districts.geojson`, the US Coast Guard's
+  nine district outlines, from the Coast Guard's own layer (a U.S.
+  government work, dated 2006), each district named as its mesh
+  (`01CGD`). The points are the source's own; only the 291 points at
+  which the source ends Districts 14 and 17 just short of the date line
+  are written on it (180, −180), by exact equality, and every ring is
+  checked again as it is written. The same source always gives the same
+  bytes. `mesh-catalog.py` gains the catalogue member `districts`
+  (`file`, `bytes`, `sha256`, `build_date`) in the `WRPMESH2` meshes'
+  catalogue: a reader is to download the file again when the hash
+  differs (the router plugin does not read the member yet).
+  The file is published beside that catalogue as
+  `districts-<sha256>.geojson`: a changed file is a new file and the
+  published one is never replaced in place, so the file and the hash a
+  catalogue gives for it cannot disagree whatever step of a run fails.
+  The catalogue has two writers, each changing only its own part and
+  taking the other from the published catalogue (`--previous`): a mesh
+  run (`--sidecars`) the list of meshes, an outlines run (`--districts`)
+  the member; either may be the first. New workflow
+  `.github/workflows/build-districts.yml`: monthly (the 1st, 01:00 UTC)
+  and by hand with the `publish` test/release input; it publishes the
+  file and the catalogue to `charts/mesh-v2/mesh/` only when the
+  outlines changed. `build-mesh.yml`'s catalogue step hands over the
+  published catalogue, so a mesh release does not erase the member; the
+  two catalogue-writing jobs share the concurrency group
+  `mesh-catalogue`. The catalogue version stays 1: the member is
+  additive. Tests: `tests/test_mesh_districts.py`, and more in
+  `tests/test_mesh_catalog.py`. **Neither workflow has run yet; nothing
+  is published.**
+- `mesh-catalog.py` writes and validates a mesh catalogue of the kind
+  the router plugin downloads meshes from: `mesh/index.json` under the
+  folder the meshes are published in (the workflows write the `WRPMESH2`
+  meshes' catalogue with it, `charts/mesh-v2/mesh/index.json`).
   Every entry now carries `archive_url`, the absolute HTTPS URL of its
   archive, beside the relative `archive` kept for older plugin versions;
   every required field is checked (name charset, `.tar.zst`, ISO dates,

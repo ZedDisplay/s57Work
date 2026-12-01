@@ -302,7 +302,10 @@ mesh reaches as far as they do: District 5's and District 7's meshes both
 hold the whole Gulf of Mexico from `US1GLBCF`, and two districts' meshes
 overlap wherever both districts' charts cover the same water, one perhaps
 in more detail than the other. Which of two installed meshes a router
-uses for water both cover is the router's matter, not this build's.
+uses for water both cover is the router's matter, not this build's. For
+that the router is to be given the Coast Guard's district outlines, one
+file published beside the `WRPMESH2` meshes' catalogue
+(`docs/MESH-DISTRICTS.md`; the router does not read it yet).
 
 ## Running locally
 
@@ -348,7 +351,11 @@ extracted layers and the cut of every tile, several GB for a district).
   to end; a district's charts in two files; charts that cannot be
   read; two runs in the same folders with the zip changed in between;
   the paths the build refuses. Needs GDAL, the mesh packages and CGAL.
-- `tests/test_mesh_catalog.py`: the catalogue writer.
+- `tests/test_mesh_catalog.py`: the catalogue writer, including the
+  `districts` member and each workflow leaving the other's part of the
+  catalogue as published.
+- `tests/test_mesh_districts.py`: the district outlines file
+  (`mesh-districts.py`, `docs/MESH-DISTRICTS.md`).
 
 ## CI: `.github/workflows/build-mesh.yml`
 
@@ -360,7 +367,7 @@ Runs after every "Build ENC Charts" run on the default branch, and on
 demand. For each district in the `mesh.active` list of `enc-sources.yaml`
 the plan compares the published chart's `build_date`
 (`charts/<D>_ENCs.json`) with the mesh's `chart_build_date`
-(`charts/<D>_mesh.json`) and rebuilds when the chart is newer or no mesh
+(`charts/mesh-v2/<D>_mesh.json`) and rebuilds when the chart is newer or no mesh
 exists; `force` rebuilds regardless; a named `builds` list restricts the
 set; a test run always builds.
 
@@ -371,21 +378,48 @@ set; a test run always builds.
   `<D>_mesh.tar.zst` and `<D>_mesh.json`. Each district's job is
   independent of the others. A failed check fails the job and nothing of
   that district is published.
-- `release` and `test-stage` are as before: `<D>_mesh.tar.zst` and
-  `<D>_mesh.json` to the `latest` release and R2 `charts/`, the unpacked
-  folder to `charts/mesh/<D>/`, `charts/mesh/index.json` by
-  `mesh-catalog.py`, the notes by `release-notes.sh`; a test run stages
-  to `charts-test/<branch>/` and touches nothing published.
+- `release`: `<D>_mesh.tar.zst` and `<D>_mesh.json` to the release
+  `mesh-v2` (created when missing) and R2 `charts/mesh-v2/`, the unpacked
+  folder to `charts/mesh-v2/mesh/<D>/`, the catalogue
+  `charts/mesh-v2/mesh/index.json` by `mesh-catalog.py`, the notes of the
+  `latest` release by `release-notes.sh` (which lists both sets of
+  meshes). The catalogue step hands the published catalogue to
+  `mesh-catalog.py` (`--previous`), which keeps its `districts` member
+  (written by the separate workflow `build-districts.yml`) exactly as
+  published; the job shares the concurrency group `mesh-catalogue` with
+  that workflow (`docs/MESH-DISTRICTS.md`).
+- `test-stage`: a test run stages the same files under
+  `charts-test/<branch>/mesh-v2/` and touches nothing published.
+
+**The `WRPMESH2` meshes have a place of their own** (owner, 2026-11-30;
+the names decided that day). The `WRPMESH1` meshes published before
+them stay exactly where they are and this workflow never writes them:
+
+| | `WRPMESH1` (not written any more) | `WRPMESH2` (this workflow) |
+|---|---|---|
+| Archive | `charts/<D>_mesh.tar.zst` | `charts/mesh-v2/<D>_mesh.tar.zst` |
+| Sidecar | `charts/<D>_mesh.json` | `charts/mesh-v2/<D>_mesh.json` |
+| Unpacked folder | `charts/mesh/<D>/` | `charts/mesh-v2/mesh/<D>/` |
+| Catalogue | `charts/mesh/index.json` | `charts/mesh-v2/mesh/index.json` |
+| GitHub release | `latest` | `mesh-v2` |
+
+Inside `charts/mesh-v2/` the layout and every file name are those of
+`charts/`, so a reader finds an archive from its catalogue's address the
+same way (the plugin's `meshArchiveUrl`), and the mesh files themselves
+are unchanged. Both sets can be downloaded side by side; a router chooses
+by the catalogue it reads.
 
 The charts are NOAA's zips at the time of the mesh run, so their cells
 can be newer than the cells the published chart tiles were built from;
 `chart_build_date` records which chart build triggered the mesh.
 
-**A release run publishes `WRPMESH2` meshes under the existing names in
-`charts/` and in the catalogue. A plugin that reads only `WRPMESH1`
-downloads the newer mesh over its working copy and then cannot open it.
-Do not run `release` (and do not let a chart release trigger this
-workflow from the default branch) before the router reads `WRPMESH2`.**
+Until 2026-11-30 a release run would have published the `WRPMESH2`
+meshes under the `WRPMESH1` meshes' names in `charts/`, in their
+catalogue and on the `latest` release: a plugin that reads only
+`WRPMESH1` would have downloaded the newer mesh over its working copy
+and then could not open it. With the place of their own above, a release
+run, also one started by a chart release, leaves the `WRPMESH1` files
+alone. **That change has not run on GitHub either.**
 
 ## Why the build from the chart tiles was replaced
 

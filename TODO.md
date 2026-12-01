@@ -1,5 +1,41 @@
 # TODO
 
+- **Publish the `WRPMESH2` meshes under names of their own, with a
+  catalogue of their own** (owner, 2026-11-27). The plugin is to read both
+  formats for now, chosen by a setting (default `WRPMESH1`), so both sets
+  must be downloadable side by side. Today `build-mesh.yml`'s `release`
+  job writes the new meshes under the `WRPMESH1` names: `charts/<D>_mesh.tar.zst`
+  and `charts/<D>_mesh.json` (lines 360, 377), `charts/mesh/<D>/` (line
+  367) and the catalogue `charts/mesh/index.json` (line 406), which is the
+  plugin's default catalogue (`DEFAULT_MESH_CATALOG_URL` in the plugin's
+  `src/plugin/meshes.ts`). Its `test-stage` job uses the same file names
+  under `charts-test/<branch>/` and writes no catalogue there (lines
+  470-474). To do, design first: the new names (archive, sidecar, folder,
+  catalogue) and the catalogue the plugin's V2 setting reads.
+
+  **Until that is done, run no chart release on `main`.** Since PR #10
+  was merged (afbfc6b), the mesh workflow starts by itself after every
+  "Build ENC Charts" run on `main` and publishes (`workflow_run`, lines
+  18-22 and 69-80): a manual chart run with `publish=release`, or the
+  scheduled run (`build-charts.yml`, cron `0 2 1 4-11 *`, next on 1
+  April), would replace every installed plugin's `WRPMESH1` mesh with one
+  it cannot open (the plugin then drops it with a warning and routes on
+  the coastline there).
+
+  2026-11-30, WRITTEN, NOT YET RUN ON GITHUB, NOT YET ON `main` (names
+  decided with the owner that day; `docs/MESH.md`, CI): the mesh
+  workflow now writes only a place of the new meshes' own, with the same
+  file names and layout inside: R2 `charts/mesh-v2/<D>_mesh.tar.zst`,
+  `charts/mesh-v2/<D>_mesh.json`, `charts/mesh-v2/mesh/<D>/`, the
+  catalogue `charts/mesh-v2/mesh/index.json`, and the GitHub release
+  `mesh-v2`; a test run stages under `charts-test/<branch>/mesh-v2/` and
+  still writes no catalogue there. The `WRPMESH1` files (`charts/…`,
+  `charts/mesh/`, the `latest` release) are never written by it. Once
+  that is on `main`, a chart release no longer endangers the installed
+  meshes and the rule above ends. Still owed: the plugin's setting for
+  the new format has to read `charts/mesh-v2/mesh/index.json`; and the
+  mesh workflow's first run (the entry below).
+
 - **Mesh build from source cells: what is still owed** (2026-11-24). The
   build in `mesh/` was replaced (CHANGELOG, `docs/MESH.md`). Owed:
   1. `.github/workflows/build-mesh.yml` is rewritten (each build job

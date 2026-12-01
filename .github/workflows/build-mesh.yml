@@ -2,18 +2,27 @@ name: Build Navigation Meshes
 
 # Builds the routing mesh of each district from NOAA's charts themselves
 # (build-mesh.py reads the district zips of S-57 cells, see docs/MESH.md)
-# and publishes it beside the charts: <D>_mesh.tar.zst
-# and <D>_mesh.json on the 'latest' release and R2 charts/, the unpacked
-# folder at R2 charts/mesh/<D>/ (a plain mirror of it is a valid plugin
-# meshDir), and charts/mesh/index.json listing every mesh.
+# and publishes it in a place of its own: <D>_mesh.tar.zst and
+# <D>_mesh.json on the 'mesh-v2' release and R2 charts/mesh-v2/, the
+# unpacked folder at R2 charts/mesh-v2/mesh/<D>/ (a plain mirror of it is
+# a valid plugin meshDir), and charts/mesh-v2/mesh/index.json listing
+# every mesh.
+#
+# These meshes are in the WRPMESH2 format. The WRPMESH1 meshes published
+# before them stay where they are and are never written by this workflow:
+# <D>_mesh.tar.zst and <D>_mesh.json on the 'latest' release and R2
+# charts/, charts/mesh/<D>/ and the catalogue charts/mesh/index.json. The
+# layout inside charts/mesh-v2/ is the same as theirs inside charts/, so
+# a reader finds an archive from its catalogue the same way.
 #
 # Runs after every "Build ENC Charts" run on the default branch. Nothing
 # tells it which districts changed: it compares each chart's build_date
 # (charts/<D>_ENCs.json) with the chart_build_date its mesh was built
-# from (charts/<D>_mesh.json) and rebuilds the stale ones. A chart run
-# that did not publish leaves every date unchanged, so the mesh run ends
-# in seconds. Manual runs can name districts, force a rebuild, and use
-# the same test pathway as the charts (R2 charts-test/<branch>/).
+# from (charts/mesh-v2/<D>_mesh.json) and rebuilds the stale ones. A
+# chart run that did not publish leaves every date unchanged, so the mesh
+# run ends in seconds. Manual runs can name districts, force a rebuild,
+# and use the same test pathway as the charts (a test run's meshes go to
+# R2 charts-test/<branch>/mesh-v2/).
 
 on:
   workflow_run:
@@ -29,8 +38,8 @@ on:
         default: ''
       publish:
         description: >-
-          test: build only; outputs go to run artifacts and R2 charts-test/<branch>/.
-          release: publish to the 'latest' release and R2 charts/ (default branch only).
+          test: build only; outputs go to run artifacts and R2 charts-test/<branch>/mesh-v2/.
+          release: publish to the 'mesh-v2' release and R2 charts/mesh-v2/ (default branch only).
         type: choice
         required: true
         default: test
@@ -87,7 +96,7 @@ jobs:
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           if [ "$publish" = true ]; then
-            echo "This run PUBLISHES meshes to the 'latest' release and R2 charts/." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "This run PUBLISHES meshes to the 'mesh-v2' release and R2 charts/mesh-v2/." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "TEST run: meshes go to run artifacts and R2 charts-test/ only." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -164,7 +173,7 @@ jobs:
               chart_date = meta.get("build_date")
               reason = "named" if override else "stale"
               if publish and not force:
-                  side = fetch_json(f"{pub}/charts/{district}_mesh.json")
+                  side = fetch_json(f"{pub}/charts/mesh-v2/{district}_mesh.json")
                   have = side.get("chart_build_date") if side else None
                   if side and have and chart_date and have >= chart_date:
                       lines.append(f"- {name}: mesh current (chart {chart_date}, mesh built from {have}), skipped")
@@ -311,6 +320,13 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-latest
     if: ${{ !cancelled() && needs.build.result != 'skipped' && needs.prepare.outputs.publish == 'true' }}
+    # This job and build-districts.yml both read the published catalogue
+    # and write it back. One at a time, so neither writes over a catalogue
+    # it has not read; `queue: max` makes the other wait its turn (the
+    # default would cancel a job already waiting when another arrives).
+    concurrency:
+      group: mesh-catalogue
+      queue: max
     permissions:
       contents: write   # release assets
       actions: read     # gh run download of this run's artifacts
@@ -335,9 +351,11 @@ jobs:
         run: |
           BUCKET="${BUCKET%/}"
           MAX_ASSET_SIZE=2147483648
-          if ! gh release view "latest" >/dev/null 2>&1; then
-            echo "::error::no 'latest' release yet; run the chart build first"
-            exit 1
+          # The release of these meshes' own; the 'latest' release keeps the
+          # WRPMESH1 meshes of the same file names and is not written here.
+          if ! gh release view "mesh-v2" >/dev/null 2>&1; then
+            gh release create "mesh-v2" --title "Navigation meshes (WRPMESH2)" --latest=false \
+              --notes "Routing meshes of each district's charted water in the WRPMESH2 format, built from the chart source cells by build-mesh.py (docs/MESH.md). The same files are on R2 under charts/mesh-v2/, and every mesh is listed in charts/mesh-v2/mesh/index.json. The WRPMESH1 meshes are on the 'latest' release."
           fi
           failed=""
           for art in $(echo "$NAMES" | python3 -c "import json,sys; print(' '.join(json.load(sys.stdin)))"); do
@@ -352,19 +370,19 @@ jobs:
             ok=true
             # release assets (the archive only when under GitHub's limit)
             if [ "$(stat -c%s "$tar")" -lt "$MAX_ASSET_SIZE" ]; then
-              gh release upload "latest" --clobber "$tar" || { ok=false; failed="$failed $d:release"; }
+              gh release upload "mesh-v2" --clobber "$tar" || { ok=false; failed="$failed $d:release"; }
             else
               echo "::warning::$d: archive exceeds 2 GiB, R2 only"
             fi
             if [ -n "$R2_ACCOUNT_ID" ]; then
-              bash ./r2-cp.sh "$tar" "s3://$BUCKET/charts/$(basename "$tar")" || { ok=false; failed="$failed $d:r2"; }
-              # the unpacked folder: a mirror of charts/mesh/<D>/ is a meshDir
+              bash ./r2-cp.sh "$tar" "s3://$BUCKET/charts/mesh-v2/$(basename "$tar")" || { ok=false; failed="$failed $d:r2"; }
+              # the unpacked folder: a mirror of charts/mesh-v2/mesh/<D>/ is a meshDir
               if $ok; then
                 tar --zstd -xf "$tar" -C work || { ok=false; failed="$failed $d:extract"; }
               fi
               if $ok; then
                 aws s3 sync --endpoint-url "$ENDPOINT" --no-progress --delete \
-                  "work/${d}_mesh" "s3://$BUCKET/charts/mesh/$d/" || { ok=false; failed="$failed $d:r2-sync"; }
+                  "work/${d}_mesh" "s3://$BUCKET/charts/mesh-v2/mesh/$d/" || { ok=false; failed="$failed $d:r2-sync"; }
               fi
             fi
             # The sidecar goes last, and only when everything before it
@@ -372,9 +390,9 @@ jobs:
             # decide the mesh is current, so it must never describe a mesh
             # whose archive or folder did not land.
             if $ok; then
-              gh release upload "latest" --clobber "$json" || failed="$failed $d:release-json"
+              gh release upload "mesh-v2" --clobber "$json" || failed="$failed $d:release-json"
               if [ -n "$R2_ACCOUNT_ID" ]; then
-                bash ./r2-cp.sh "$json" "s3://$BUCKET/charts/$(basename "$json")" || failed="$failed $d:r2-json"
+                bash ./r2-cp.sh "$json" "s3://$BUCKET/charts/mesh-v2/$(basename "$json")" || failed="$failed $d:r2-json"
               fi
             else
               echo "::warning::$d: sidecar not published; the mesh stays marked stale and is rebuilt next run"
@@ -387,10 +405,20 @@ jobs:
           fi
 
       # The catalogue the router plugin downloads meshes from. mesh-catalog.py
-      # builds one entry per sidecar in charts/, with the absolute archive_url,
-      # checks every field the plugin requires and HEADs every archive; a
-      # single bad entry fails this step and the old catalogue stays.
-      - name: Write charts/mesh/index.json (every published mesh)
+      # builds one entry per sidecar in charts/mesh-v2/, with the absolute
+      # archive_url, checks every field the plugin requires and HEADs every
+      # archive; a single bad entry fails this step and the old catalogue
+      # stays. The WRPMESH1 meshes' catalogue, charts/mesh/index.json, is
+      # not read or written here.
+      #
+      # The published catalogue also holds the note about the district
+      # outlines file, which the outlines workflow writes and this one does
+      # not (docs/MESH-DISTRICTS.md). The published catalogue is handed to
+      # mesh-catalog.py, which keeps that note exactly as published. A
+      # listing or a download that fails stops this step: a catalogue is
+      # never written without the note because the published one could not
+      # be read.
+      - name: Write charts/mesh-v2/mesh/index.json (every published mesh)
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' }}
         run: |
           BUCKET="${BUCKET%/}"
@@ -399,11 +427,27 @@ jobs:
             */*) PUB="$PUB/${BUCKET#*/}" ;;
           esac
           mkdir -p sidecars
-          for key in $(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/" | awk '$4 ~ /_mesh\.json$/ {print $4}'); do
-            bash ./r2-cp.sh "s3://$BUCKET/charts/$key" "sidecars/$key"
+          for key in $(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/mesh-v2/" | awk '$4 ~ /_mesh\.json$/ {print $4}'); do
+            bash ./r2-cp.sh "s3://$BUCKET/charts/mesh-v2/$key" "sidecars/$key"
           done
-          python3 mesh-catalog.py --sidecars sidecars --public-url "$PUB/charts" -o index.json --check-urls
-          bash ./r2-cp.sh index.json "s3://$BUCKET/charts/mesh/index.json"
+          listing=$(aws s3 ls --endpoint-url "$ENDPOINT" "s3://$BUCKET/charts/mesh-v2/mesh/") || {
+            echo "::error::could not list charts/mesh-v2/mesh/ on R2; the catalogue is not rewritten"
+            exit 1
+          }
+          published=false
+          while read -r _ _ _ key; do
+            if [ "$key" = "index.json" ]; then published=true; fi
+          done <<< "$listing"
+          previous=()
+          if $published; then
+            bash ./r2-cp.sh "s3://$BUCKET/charts/mesh-v2/mesh/index.json" published-index.json || {
+              echo "::error::could not read the published catalogue; it is not rewritten"
+              exit 1
+            }
+            previous=(--previous published-index.json)
+          fi
+          python3 mesh-catalog.py --sidecars sidecars --public-url "$PUB/charts/mesh-v2" -o index.json --check-urls "${previous[@]}"
+          bash ./r2-cp.sh index.json "s3://$BUCKET/charts/mesh-v2/mesh/index.json"
 
       - name: Rewrite the release notes (charts and meshes)
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' }}
@@ -436,12 +480,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7   # for r2-cp.sh
 
-      - name: Stage each mesh to R2 charts-test/<branch>/
+      # The same layout as the published one (charts/mesh-v2/), under the
+      # branch's test prefix.
+      - name: Stage each mesh to R2 charts-test/<branch>/mesh-v2/
         env:
           NAMES: ${{ needs.prepare.outputs.names }}
         run: |
           BUCKET="${BUCKET%/}"
-          prefix="charts-test/$REF"
+          prefix="charts-test/$REF/mesh-v2"
           PUB="${R2_PUBLIC_URL%/}"
           case "$BUCKET" in
             */*) PUB="$PUB/${BUCKET#*/}" ;;

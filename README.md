@@ -72,7 +72,9 @@ active:
 
 Finished `.mbtiles` files are uploaded as GitHub Release assets. Builds run automatically on the 1st of each month (April-November) or manually from the Actions tab.
 
-`build-mesh.py` builds a routing mesh of a district's charted water from NOAA's chart zips, which it reads itself (see [docs/MESH.md](docs/MESH.md)). A second workflow, "Build Navigation Meshes", publishes the meshes beside the charts as `<district>_mesh.tar.zst` and `<district>_mesh.json`, unpacked at `charts/mesh/<district>/` on R2; the `mesh:` section of `enc-sources.yaml` lists the districts. That workflow was rewritten for the build from source cells and has not yet been run (docs/MESH.md, CI).
+`build-mesh.py` builds a routing mesh of a district's charted water from NOAA's chart zips, which it reads itself (see [docs/MESH.md](docs/MESH.md)). A second workflow, "Build Navigation Meshes", publishes the meshes as `<district>_mesh.tar.zst` and `<district>_mesh.json` on R2 under `charts/mesh-v2/` and on the `mesh-v2` release, unpacked at `charts/mesh-v2/mesh/<district>/`, with the catalogue `charts/mesh-v2/mesh/index.json`; the `mesh:` section of `enc-sources.yaml` lists the districts. These meshes are in the `WRPMESH2` format; the `WRPMESH1` meshes published earlier stay in `charts/` and on the `latest` release, untouched. That workflow was rewritten for the build from source cells and has not yet been run (docs/MESH.md, CI).
+
+A third workflow, "Build District Outlines", publishes one file of the US Coast Guard district outlines beside the `WRPMESH2` meshes' catalogue (`charts/mesh-v2/mesh/districts-<sha256>.geojson`), for a router to tell which district a spot lies in. It runs monthly and publishes only when the outlines changed (see [docs/MESH-DISTRICTS.md](docs/MESH-DISTRICTS.md)); it has not yet been run.
 
 ## Forking
 
@@ -118,6 +120,7 @@ In by-band mode each band also renders two zoom levels past its native ceiling (
 - [docs/USAGE.md](docs/USAGE.md) — Detailed usage guide with all CLI options
 - [docs/SOUNDG-FIX.md](docs/SOUNDG-FIX.md) — Depth sounding fix writeup
 - [docs/MESH.md](docs/MESH.md) — Navigation mesh build and workflow
+- [docs/MESH-DISTRICTS.md](docs/MESH-DISTRICTS.md) — Coast Guard district outlines published beside the mesh catalogue
 
 ## License
 
