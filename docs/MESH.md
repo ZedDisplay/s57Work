@@ -303,8 +303,9 @@ hold the whole Gulf of Mexico from `US1GLBCF`, and two districts' meshes
 overlap wherever both districts' charts cover the same water, one perhaps
 in more detail than the other. Which of two installed meshes a router
 uses for water both cover is the router's matter, not this build's. For
-that the router is given the Coast Guard's district outlines, one file
-published beside the mesh catalogue: `docs/MESH-DISTRICTS.md`.
+that the router is to be given the Coast Guard's district outlines, one
+file published beside the `WRPMESH2` meshes' catalogue
+(`docs/MESH-DISTRICTS.md`; the router does not read it yet).
 
 ## Running locally
 

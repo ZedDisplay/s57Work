@@ -61,7 +61,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   checked again as it is written. The same source always gives the same
   bytes. `mesh-catalog.py` gains the catalogue member `districts`
   (`file`, `bytes`, `sha256`, `build_date`) in the `WRPMESH2` meshes'
-  catalogue: a reader downloads the file again when the hash differs.
+  catalogue: a reader is to download the file again when the hash
+  differs (the router plugin does not read the member yet).
   The file is published beside that catalogue as
   `districts-<sha256>.geojson`: a changed file is a new file and the
   published one is never replaced in place, so the file and the hash a
@@ -80,8 +81,10 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   additive. Tests: `tests/test_mesh_districts.py`, and more in
   `tests/test_mesh_catalog.py`. **Neither workflow has run yet; nothing
   is published.**
-- `mesh-catalog.py` writes and validates the mesh catalogue
-  `charts/mesh/index.json` that the router plugin downloads meshes from.
+- `mesh-catalog.py` writes and validates a mesh catalogue of the kind
+  the router plugin downloads meshes from: `mesh/index.json` under the
+  folder the meshes are published in (the workflows write the `WRPMESH2`
+  meshes' catalogue with it, `charts/mesh-v2/mesh/index.json`).
   Every entry now carries `archive_url`, the absolute HTTPS URL of its
   archive, beside the relative `archive` kept for older plugin versions;
   every required field is checked (name charset, `.tar.zst`, ISO dates,

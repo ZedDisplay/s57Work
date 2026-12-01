@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Write and validate the mesh catalogue, charts/mesh/index.json, that
-the signalk-weather-router-plus plugin downloads meshes from.
+"""Write and validate a mesh catalogue: the file `mesh/index.json` under
+the folder a set of meshes is published in, of the kind the
+signalk-weather-router-plus plugin downloads meshes from. The workflows
+write one catalogue with it, the WRPMESH2 meshes' at R2
+charts/mesh-v2/mesh/index.json (the folder is --public-url, …/charts/mesh-v2).
+The WRPMESH1 meshes' catalogue, charts/mesh/index.json, is not written
+by the workflows any more.
 
-    mesh-catalog.py --sidecars DIR --public-url https://host/US-ENC/charts -o index.json [--previous PUBLISHED.json] [--check-urls]
-    mesh-catalog.py --districts districts.geojson --public-url https://host/US-ENC/charts -o index.json [--previous PUBLISHED.json] [--check-urls]
+    mesh-catalog.py --sidecars DIR --public-url https://host/US-ENC/charts/mesh-v2 -o index.json [--previous PUBLISHED.json] [--check-urls]
+    mesh-catalog.py --districts districts.geojson --public-url https://host/US-ENC/charts/mesh-v2 -o index.json [--previous PUBLISHED.json] [--check-urls]
 
 The catalogue holds two things, each written by its own workflow
 (docs/MESH-DISTRICTS.md): `meshes`, the list of published meshes (the
@@ -84,7 +89,8 @@ def districts_file(sha256):
 
 def entry_from_sidecar(s, public_url):
     """The catalogue entry of one mesh sidecar; `public_url` is the
-    absolute URL of the folder holding the archives (…/charts)."""
+    absolute URL of the folder holding the archives (for the WRPMESH2
+    meshes …/charts/mesh-v2)."""
     name = s["name"]
     return {
         "name": name,
@@ -295,7 +301,9 @@ def main(argv=None):
     ap.add_argument("--districts", help="an outlines run: the outlines file mesh-districts.py made")
     ap.add_argument("--previous", help="the published catalogue: the part this run does not write is taken from it "
                                        "(leave it out only when no catalogue is published yet)")
-    ap.add_argument("--public-url", required=True, help="absolute URL of the folder holding the archives (…/charts)")
+    ap.add_argument("--public-url", required=True,
+                    help="absolute URL of the folder holding the archives (for the WRPMESH2 meshes …/charts/mesh-v2); "
+                         "the catalogue and the outlines file are in its mesh/ folder")
     ap.add_argument("-o", "--out", required=True, help="index.json to write")
     ap.add_argument("--check-urls", action="store_true",
                     help="HEAD every archive_url (200, plausible Content-Length), or the published outlines file (200, its exact size)")

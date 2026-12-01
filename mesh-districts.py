@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make the file of US Coast Guard district outlines that is published
-beside the mesh catalogue, charts/mesh/districts.geojson, from the
-Coast Guard's own layer (docs/MESH-DISTRICTS.md).
+beside the WRPMESH2 meshes' catalogue, in R2 charts/mesh-v2/mesh/ under
+the name districts-<sha256>.geojson (mesh-catalog.py gives it that
+name), from the Coast Guard's own layer (docs/MESH-DISTRICTS.md).
 
     mesh-districts.py SOURCE.geojson -o districts.geojson
     mesh-districts.py --source-url

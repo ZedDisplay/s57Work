@@ -1,6 +1,8 @@
-"""The mesh catalogue (charts/mesh/index.json) writer and validator,
-mesh-catalog.py: the fields the plugin requires, the URL check, and the
-refusal to write a catalogue with a bad entry."""
+"""The mesh catalogue writer and validator, mesh-catalog.py (the
+workflows write the WRPMESH2 meshes' catalogue with it,
+charts/mesh-v2/mesh/index.json): the fields the plugin requires, the URL
+check, the refusal to write a catalogue with a bad entry, and the
+`districts` member with each run leaving the other's part alone."""
 import copy
 import datetime as dt
 import hashlib
@@ -13,7 +15,7 @@ from tests.helpers import mesh_catalog
 
 mc = mesh_catalog()
 
-PUB = "https://example.test/US-ENC/charts"
+PUB = "https://example.test/US-ENC/charts/mesh-v2"
 
 
 def sidecar(name="01CGD", **over):

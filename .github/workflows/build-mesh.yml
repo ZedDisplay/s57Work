@@ -18,10 +18,11 @@ name: Build Navigation Meshes
 # Runs after every "Build ENC Charts" run on the default branch. Nothing
 # tells it which districts changed: it compares each chart's build_date
 # (charts/<D>_ENCs.json) with the chart_build_date its mesh was built
-# from (charts/<D>_mesh.json) and rebuilds the stale ones. A chart run
-# that did not publish leaves every date unchanged, so the mesh run ends
-# in seconds. Manual runs can name districts, force a rebuild, and use
-# the same test pathway as the charts (R2 charts-test/<branch>/).
+# from (charts/mesh-v2/<D>_mesh.json) and rebuilds the stale ones. A
+# chart run that did not publish leaves every date unchanged, so the mesh
+# run ends in seconds. Manual runs can name districts, force a rebuild,
+# and use the same test pathway as the charts (a test run's meshes go to
+# R2 charts-test/<branch>/mesh-v2/).
 
 on:
   workflow_run:
@@ -37,7 +38,7 @@ on:
         default: ''
       publish:
         description: >-
-          test: build only; outputs go to run artifacts and R2 charts-test/<branch>/.
+          test: build only; outputs go to run artifacts and R2 charts-test/<branch>/mesh-v2/.
           release: publish to the 'mesh-v2' release and R2 charts/mesh-v2/ (default branch only).
         type: choice
         required: true

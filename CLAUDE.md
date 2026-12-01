@@ -72,7 +72,7 @@ Built from the chart source cells, cut exactly (since November 2026; see `docs/M
 s57-to-mbtiles.py          # the tool
 build-mesh.py               # navigation mesh of a district from NOAA's chart zips (mesh/ package, docs/MESH.md)
 mesh/                       # cells.py build.py finalize.py cli.py exact_cut.cpp requirements.txt
-mesh-catalog.py             # writes and validates the mesh catalogue charts/mesh/index.json
+mesh-catalog.py             # writes and validates a mesh catalogue (the workflows write the WRPMESH2 meshes', charts/mesh-v2/mesh/index.json)
 mesh-districts.py           # makes the Coast Guard district outlines file published beside the catalogue (docs/MESH-DISTRICTS.md)
 count-mesh-triangles.py     # diagnostic: what a mesh holds inside a box (both tile formats)
 release-notes.sh            # 'latest' release notes from the R2 listing; used by both workflows
