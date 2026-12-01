@@ -74,9 +74,9 @@ catalogue is not the router's source for this.
 - **Name:** `districts-<sha256>.geojson`, the SHA-256 of the file's own
   bytes (`districts_file` in `mesh-catalog.py`). A changed file is a new
   file; the one already published is never overwritten with other
-  content (a run can only write the same bytes to the same name). So a
-  catalogue never names a file other than the one it gives the hash of,
-  whichever step of a run fails (section 5). (Until a review of
+  content (a run can only write the same bytes to the same name). A
+  catalogue's `file` and `sha256` are computed from the same bytes, so
+  the name in a catalogue is the hash beside it (section 5). (Until a review of
   2026-11-30 the name was fixed, `districts.geojson`, and a failed check
   after the upload would have left the new file beside the old
   catalogue's hash.) The file a changed one supersedes stays on R2;
@@ -228,9 +228,7 @@ condition tests. With either of them unset (a fork, for instance) the
 steps are skipped and the run ends here, whatever its kind: it has made
 the file and kept it as an artifact, nothing more. The access keys
 (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) and `R2_BUCKET` are not
-tested: with the two set and one of those missing or wrong, step 3 is
-attempted, its listing fails, and the run stops there. With the two
-set:
+tested by that condition. With the two set:
 
 3. the run finds out whether a catalogue is published at
    `charts/mesh-v2/mesh/index.json`, from listings (one folder at a
@@ -261,9 +259,11 @@ What differs by kind of run in step 5:
 | Step 5 fails before the catalogue is uploaded | the published file and catalogue are exactly as before; a new file already uploaded may be left under its own name, which nothing names | nothing published is touched; what an earlier test run staged is as before, and a new file may be left beside it |
 | Step 5 fails after the catalogue is uploaded (only the summary is left) | the new file and catalogue are published, and the run is marked failed although it published | the new file and catalogue are staged, and the run is marked failed although it staged them |
 
-In every one of those cases the catalogue names the file it gives the
-hash of: the file's name is its hash, and the catalogue is uploaded only
-after the file is at its address with the right size.
+In either kind of run the catalogue's `file` and `sha256` are both
+computed from the same local file (`districts_note`), and the catalogue
+is uploaded only after the `--check-urls` command found a file of that
+name, with that size, at its public address. The size is checked there,
+not the content.
 
 Nothing is carried from one run to the next. A later run applies the
 same steps to what it finds then: the source as the server gives it

@@ -10,9 +10,8 @@ name: Build District Outlines
 # Every run downloads the Coast Guard's layer and makes the file from it
 # (mesh-districts.py). The steps after that each run only when the
 # secrets R2_ACCOUNT_ID and R2_PUBLIC_URL are both set (that is all their
-# condition tests; with either unset nothing on R2 is read or written,
-# and with them set but the access keys missing the listing fails and
-# the run stops). They read the published catalogue and compare the
+# condition tests; with either unset they are skipped and nothing on R2
+# is read or written). They read the published catalogue and compare the
 # file's hash with the one that catalogue gives; then the writing step
 # runs by kind of run:
 #
@@ -27,8 +26,8 @@ name: Build District Outlines
 #
 # The file goes up under a name that carries its own hash
 # (districts-<sha256>.geojson), so a file already there is never
-# replaced: whichever step of a run fails, a catalogue names the file it
-# gives the hash of.
+# overwritten with other content: a changed file is a new file, and the
+# name in a catalogue is the hash beside it.
 #
 # No mesh is built or published here: this workflow is separate from
 # build-mesh.yml. Either may run first; each keeps the other's part of the
@@ -205,14 +204,9 @@ jobs:
       # without asking for the file, the name is read from it, the file is
       # uploaded under that name, and the catalogue is written again with
       # --check-urls (the file there, and exactly the note's size). The
-      # catalogue is uploaded last. Any failure stops the step. Under the
-      # folder this run writes (charts/mesh-v2/ for a publishing run,
-      # charts-test/<branch>/mesh-v2/ for a test run) the catalogue and
-      # the file it names always agree: a failure before the catalogue is
-      # uploaded leaves the pair that was there exactly as it was; a
-      # failure after it (only the summary is left) leaves the new pair
-      # there, with the run marked failed. A test run never changes what
-      # is under charts/, whatever happens.
+      # catalogue is uploaded after that check, and the summary is written
+      # last. A command that fails stops the step (set -e), so the
+      # catalogue is not uploaded unless every command before it succeeded.
       - name: Publish (or stage) the outlines and the catalogue
         if: ${{ env.R2_ACCOUNT_ID != '' && env.R2_PUBLIC_URL != '' && (steps.mode.outputs.publish != 'true' || steps.compare.outputs.changed == 'true') }}
         env:
